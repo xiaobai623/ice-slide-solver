@@ -1,0 +1,4678 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>雪地滑行路线规划器 — 本地离线版</title>
+  <style>
+    :root {
+      --bg: #0b1220;
+      --panel: #131c31;
+      --panel-2: #1a2642;
+      --border: rgba(148, 179, 255, 0.18);
+      --text: #eaf1ff;
+      --muted: #93a7cc;
+      --accent: #38bdf8;
+      --accent-2: #00b86b;
+      --danger: #ef4444;
+      --warn: #f59e0b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif;
+      background: radial-gradient(circle at top left, #162444 0%, var(--bg) 55%);
+      color: var(--text);
+      min-height: 100vh;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 14px 20px;
+      background: rgba(13, 21, 38, 0.9);
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      backdrop-filter: blur(10px);
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand h1 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: 0.3px;
+    }
+    .badge-pill {
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.15);
+      color: var(--accent);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+    }
+    .top-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+    .mode-switch {
+      display: inline-flex;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 3px;
+      gap: 3px;
+    }
+    .mode-btn {
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      padding: 7px 12px;
+      border-radius: 7px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .mode-btn.active {
+      background: linear-gradient(135deg, #0284c7, #2563eb);
+      color: #fff;
+      box-shadow: 0 2px 8px rgba(37, 99, 235, 0.35);
+    }
+    .btn {
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      color: var(--text);
+      padding: 8px 13px;
+      border-radius: 9px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .btn:hover:not(:disabled) {
+      border-color: var(--accent);
+      background: #223154;
+    }
+    .btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+    .btn-primary {
+      background: linear-gradient(135deg, #059669, #0284c7);
+      border-color: transparent;
+      color: #fff;
+    }
+    .btn-primary:hover:not(:disabled) {
+      filter: brightness(1.08);
+    }
+    .btn-danger {
+      background: rgba(239, 68, 68, 0.18);
+      border-color: rgba(239, 68, 68, 0.45);
+      color: #fca5a5;
+    }
+    main {
+      display: grid;
+      grid-template-columns: minmax(320px, 1.2fr) minmax(320px, 0.85fr);
+      gap: 16px;
+      padding: 16px 20px 28px;
+      max-width: 1360px;
+      margin: 0 auto;
+    }
+    @media (max-width: 960px) {
+      main { grid-template-columns: 1fr; }
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+    }
+    .card-title {
+      font-size: 14px;
+      font-weight: 700;
+      margin: 0 0 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .drop-zone {
+      border: 2px dashed rgba(56, 189, 248, 0.38);
+      border-radius: 12px;
+      padding: 36px 20px;
+      text-align: center;
+      background: rgba(15, 24, 44, 0.6);
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .drop-zone.dragover {
+      border-color: var(--accent);
+      background: rgba(56, 189, 248, 0.1);
+    }
+    .drop-zone p {
+      margin: 6px 0;
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .canvas-wrap {
+      position: relative;
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+      background: #080d18;
+      border-radius: 12px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      min-height: 280px;
+    }
+    #mainCanvas {
+      max-width: 100%;
+      max-height: 80vh;
+      width: auto;
+      height: auto;
+      display: block;
+      cursor: crosshair;
+    }
+    .view-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .stat-box {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 10px;
+      text-align: center;
+    }
+    .stat-val {
+      font-size: 18px;
+      font-weight: 700;
+      color: #fff;
+    }
+    .stat-lbl {
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+    .brush-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+    .brush-btn {
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      padding: 5px 10px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .brush-btn.active {
+      border-color: var(--accent);
+      background: rgba(56, 189, 248, 0.18);
+      box-shadow: 0 0 0 1px var(--accent);
+    }
+    .swatch {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      display: inline-block;
+    }
+    details {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 10px;
+      margin-top: 8px;
+    }
+    summary {
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+    }
+    .slider-grid {
+      display: grid;
+      grid-template-columns: 56px 1fr 56px;
+      gap: 6px 8px;
+      align-items: center;
+      margin-top: 8px;
+      font-size: 12px;
+    }
+    .slider-grid input[type="range"] {
+      width: 100%;
+    }
+    .progress-box {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      margin-bottom: 12px;
+      font-size: 12px;
+    }
+    .progress-track {
+      height: 7px;
+      background: rgba(255, 255, 255, 0.08);
+      border-radius: 999px;
+      overflow: hidden;
+      margin-top: 6px;
+    }
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #00b86b, #38bdf8);
+      transition: width 0.15s ease;
+    }
+    .steps-list {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      max-height: 280px;
+      overflow-y: auto;
+      font-size: 13px;
+      line-height: 1.7;
+    }
+    .step-chip {
+      display: inline-block;
+      margin: 2px 4px 2px 0;
+      padding: 2px 8px;
+      border-radius: 6px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      font-size: 12px;
+    }
+    .hint {
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+    .portal-toggle {
+      border: 1px solid rgba(217, 70, 239, 0.45);
+      background: rgba(217, 70, 239, 0.12);
+      color: #f0abfc;
+      padding: 8px 12px;
+      border-radius: 9px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .portal-toggle.active {
+      background: linear-gradient(135deg, #9333ea, #0284c7);
+      border-color: rgba(240, 171, 252, 0.75);
+      color: #fff;
+      box-shadow: 0 2px 10px rgba(147, 51, 234, 0.4);
+    }
+    .session-ledger {
+      background: linear-gradient(135deg, rgba(16, 32, 58, 0.95), rgba(20, 28, 48, 0.95));
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      border-radius: 10px;
+      padding: 9px 11px;
+      margin-bottom: 10px;
+      font-size: 12px;
+    }
+    .ledger-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .mini-adj-btn {
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      width: 20px;
+      height: 20px;
+      border-radius: 5px;
+      font-size: 12px;
+      font-weight: 700;
+      line-height: 1;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .mini-adj-btn:hover { border-color: var(--accent); }
+    .stage-trail {
+      margin-top: 6px;
+      color: var(--muted);
+      font-size: 11.5px;
+      line-height: 1.5;
+    }
+    .pick-banner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 12px;
+      margin-bottom: 10px;
+      border-radius: 10px;
+      background: rgba(217, 70, 239, 0.2);
+      border: 1px solid rgba(240, 171, 252, 0.6);
+      color: #fae8ff;
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .tab-switch {
+      display: inline-flex;
+      background: #070c17;
+      border: 1px solid rgba(56, 189, 248, 0.3);
+      border-radius: 10px;
+      padding: 3px;
+      gap: 3px;
+    }
+    .tab-btn {
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      padding: 6px 13px;
+      border-radius: 7px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .tab-btn.active {
+      background: linear-gradient(135deg, #0ea5e9, #6366f1);
+      color: #fff;
+      box-shadow: 0 2px 10px rgba(14, 165, 233, 0.35);
+    }
+    #simCanvas {
+      max-width: 100%;
+      max-height: 78vh;
+      width: auto;
+      height: auto;
+      display: block;
+      cursor: pointer;
+    }
+    .sim-banner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 12px;
+      margin-bottom: 10px;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .sim-banner.portal {
+      background: rgba(217, 70, 239, 0.2);
+      border: 1px solid rgba(240, 171, 252, 0.6);
+      color: #fae8ff;
+    }
+    .sim-banner.win {
+      background: rgba(16, 185, 129, 0.2);
+      border: 1px solid rgba(52, 211, 153, 0.65);
+      color: #d1fae5;
+    }
+    .advisor-box {
+      background: var(--bg);
+      border: 1px solid rgba(56, 189, 248, 0.3);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 12.5px;
+      line-height: 1.6;
+    }
+    .record-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 6px 8px;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      margin-bottom: 5px;
+      font-size: 12px;
+    }
+    .record-item.best {
+      border-color: rgba(250, 204, 21, 0.55);
+      background: rgba(250, 204, 21, 0.09);
+    }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1>❄️ 雪地滑行路线规划器</h1>
+      <div class="tab-switch" role="tablist" aria-label="功能板块">
+        <button id="tabPlanner" class="tab-btn active" role="tab">📐 路线规划器</button>
+        <button id="tabSimulator" class="tab-btn" role="tab">🎮 模拟游玩沙盒</button>
+      </div>
+    </div>
+    <div class="top-controls">
+      <div class="mode-switch" role="group" aria-label="求解模式">
+        <button id="modeMinSlides" class="mode-btn active" data-mode="min_slides">最少滑行步数 (允许折返)</button>
+        <button id="modeMinRevisits" class="mode-btn" data-mode="min_revisits">最少重复 / 0折返优先</button>
+      </div>
+      <button id="togglePortalEndgame" class="portal-toggle active" title="允许在最后仅剩1~2格积雪时利用传送阵，保证100%必过且步数更少">🌀 残局传送优化: 开</button>
+      <label class="btn btn-primary" for="fileInput">上传截图</label>
+      <input id="fileInput" type="file" accept="image/*" class="hidden" />
+    </div>
+  </header>
+
+  <main id="viewPlanner">
+    <!-- Left: Image & Canvas -->
+    <section class="card">
+      <div class="view-bar">
+        <div style="display:flex; gap:8px; align-items:center;">
+          <strong style="font-size:14px;">棋盘视图</strong>
+          <label style="font-size:12px; color:var(--muted); display:inline-flex; align-items:center; gap:4px; cursor:pointer;">
+            <input type="checkbox" id="toggleGridOverlay" /> 显示识别网格 (点击格子可修改)
+          </label>
+        </div>
+        <div style="display:flex; gap:8px;">
+          <button id="btnReSolve" class="btn" disabled>重新计算</button>
+          <button id="btnDownload" class="btn btn-primary" disabled>下载路线图 (PNG)</button>
+        </div>
+      </div>
+
+      <div id="dropZone" class="drop-zone">
+        <div style="font-size:28px;">🖼️</div>
+        <div style="font-size:15px; font-weight:700; margin-top:4px;">拖拽游戏截图到这里，或点击“上传截图”</div>
+        <p>也支持直接按 <strong>Ctrl + V</strong> 粘贴剪贴板截图 · 全部计算在本地浏览器完成</p>
+      </div>
+
+      <div id="pickBanner" class="pick-banner hidden">
+        <span>🎯 请在下方棋盘点击小狗传送落脚的雪格（亮框为可选雪格）</span>
+        <button id="btnCancelPick" class="btn" style="padding:4px 10px; font-size:12px;">取消点选</button>
+      </div>
+
+      <div id="canvasWrap" class="canvas-wrap hidden">
+        <canvas id="mainCanvas"></canvas>
+      </div>
+    </section>
+
+    <!-- Right: Recognition, Solver & Output -->
+    <section style="display:flex; flex-direction:column; gap:14px;">
+      <!-- Recognition & Calibration -->
+      <div class="card">
+        <div class="card-title">
+          <span>1. 棋盘识别与微调</span>
+          <div style="display:flex; gap:6px; align-items:center;">
+            <button id="btnExportJson" class="btn" style="padding:3px 9px; font-size:11.5px;" disabled title="导出当前棋盘数据 JSON，用于神经网络/强化学习训练">导出棋盘 JSON</button>
+            <span id="detectBadge" class="badge-pill">等待图片</span>
+          </div>
+        </div>
+        <div class="stats-grid" id="cellCountsGrid">
+          <div class="stat-box"><div class="stat-val" id="cntSnow">-</div><div class="stat-lbl">待消积雪</div></div>
+          <div class="stat-box"><div class="stat-val" id="cntIce">-</div><div class="stat-lbl">已滑冰面</div></div>
+          <div class="stat-box"><div class="stat-val" id="cntRock">-</div><div class="stat-lbl">石头障碍</div></div>
+          <div class="stat-box"><div class="stat-val" id="cntPortal">-</div><div class="stat-lbl">紫色传送阵</div></div>
+          <div class="stat-box"><div class="stat-val" id="cntStart">-</div><div class="stat-lbl">小狗起点</div></div>
+          <div class="stat-box"><div class="stat-val" id="cntTotal">-</div><div class="stat-lbl">有效格总数</div></div>
+        </div>
+
+        <div style="font-size:12px; color:var(--muted); margin-bottom:6px;">手动校对画笔（勾选“显示识别网格”后点击画面格子）：</div>
+        <div class="brush-row" id="brushRow">
+          <button class="brush-btn active" data-brush="SNOW"><span class="swatch" style="background:#e2e8f0;"></span>积雪</button>
+          <button class="brush-btn" data-brush="ICE"><span class="swatch" style="background:#38bdf8;"></span>已滑冰面</button>
+          <button class="brush-btn" data-brush="ROCK"><span class="swatch" style="background:#64748b;"></span>石头</button>
+          <button class="brush-btn" data-brush="PORTAL"><span class="swatch" style="background:#d946ef;"></span>传送阵</button>
+          <button class="brush-btn" data-brush="START"><span class="swatch" style="background:#22c55e;"></span>起点</button>
+          <button class="brush-btn" data-brush="EMPTY"><span class="swatch" style="background:#ef4444;"></span>空/删格</button>
+        </div>
+
+        <details>
+          <summary>高级网格参数微调（一般无需调整）</summary>
+          <div class="slider-grid">
+            <span>x0 偏移</span><input id="slX0" type="range" min="0" max="400" step="0.5" /><span id="valX0">-</span>
+            <span>y0 偏移</span><input id="slY0" type="range" min="0" max="500" step="0.5" /><span id="valY0">-</span>
+            <span>dx 列距</span><input id="slDx" type="range" min="30" max="180" step="0.2" /><span id="valDx">-</span>
+            <span>dy 行距</span><input id="slDy" type="range" min="30" max="200" step="0.2" /><span id="valDy">-</span>
+          </div>
+          <div style="margin-top:8px; display:flex; gap:8px;">
+            <button id="btnReclassify" class="btn" disabled>按新网格重新识别格子</button>
+            <button id="btnAutoDetect" class="btn" disabled>恢复自动识别</button>
+          </div>
+        </details>
+      </div>
+
+      <!-- Solver Progress & Result -->
+      <div class="card">
+        <div class="card-title">
+          <span>2. 路线求解结果</span>
+          <button id="btnCancelSolve" class="btn btn-danger hidden" style="padding:4px 10px; font-size:12px;">取消计算</button>
+        </div>
+
+        <div id="progressBox" class="progress-box hidden">
+          <div id="progressText">准备计算...</div>
+          <div class="progress-track"><div id="progressFill" class="progress-fill"></div></div>
+        </div>
+
+        <div id="sessionLedger" class="session-ledger">
+          <div class="ledger-row">
+            <div style="display:flex; flex-wrap:wrap; align-items:center; gap:10px;">
+              <span>已走: <button id="btnSpentMinus" class="mini-adj-btn" title="已走步数 -1">-</button> <strong id="ledSpent" style="color:#fff;">0</strong> <button id="btnSpentPlus" class="mini-adj-btn" title="已走步数 +1">+</button> 步</span>
+              <span>+ 本段: <strong id="ledCurrent" style="color:#38bdf8;">-</strong> 步</span>
+              <span>= <strong id="ledTotal" style="color:#4ade80;">-</strong></span>
+            </div>
+            <div style="display:flex; flex-wrap:wrap; gap:6px;">
+              <button id="btnUndoStage" class="btn" style="padding:3px 8px; font-size:11.5px;" disabled>↩️ 撤销上一段</button>
+              <button id="btnResetSession" class="btn" style="padding:3px 8px; font-size:11.5px;" disabled>🔄 新关卡清零</button>
+              <button id="btnExportReplay" class="btn" style="padding:3px 8px; font-size:11.5px;" disabled title="导出本关完整多段路线、落点与步数明细，用于复盘和策略优化">💾 导出复盘 JSON</button>
+            </div>
+          </div>
+          <div id="stageTrail" class="stage-trail hidden"></div>
+        </div>
+
+        <div class="stats-grid">
+          <div class="stat-box"><div class="stat-val" id="resSlides">-</div><div class="stat-lbl">滑行步数</div></div>
+          <div class="stat-box"><div class="stat-val" id="resSteps">-</div><div class="stat-lbl">经过总格数</div></div>
+          <div class="stat-box"><div class="stat-val" id="resRevisits">-</div><div class="stat-lbl">重复踩格</div></div>
+          <div class="stat-box"><div class="stat-val" id="resUturns">-</div><div class="stat-lbl">原路折返</div></div>
+          <div class="stat-box"><div class="stat-val" id="resCleared">-</div><div class="stat-lbl">消除积雪</div></div>
+          <div class="stat-box"><div class="stat-val" id="resTime">-</div><div class="stat-lbl">求解耗时</div></div>
+        </div>
+
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+          <span style="font-size:12px; font-weight:700;">文字步骤列表</span>
+          <div style="display:flex; gap:6px;">
+            <button id="btnCopyImg" class="btn" style="padding:4px 9px; font-size:12px;" disabled>复制图片</button>
+            <button id="btnCopyText" class="btn" style="padding:4px 9px; font-size:12px;" disabled>复制文字路线</button>
+          </div>
+        </div>
+        <div id="stepsList" class="steps-list">
+          <span class="hint">上传截图后将自动识别棋盘并计算最优滑行路线。</span>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <main id="viewSimulator" class="hidden">
+    <!-- Left: Abstract Hex Board -->
+    <section class="card">
+      <div class="view-bar">
+        <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
+          <label class="btn btn-primary" for="simFileInput" style="padding:6px 11px; font-size:12.5px;">上传底图 (图/JSON)</label>
+          <input id="simFileInput" type="file" accept="image/*,.json" class="hidden" />
+          <button id="simSyncPlanner" class="btn" style="padding:6px 11px; font-size:12.5px;">从规划器同步</button>
+          <button id="simTeleportMode" class="portal-toggle active" style="padding:6px 10px; font-size:12px;" title="切换进传送阵时由你自选落点或随机落点">🎯 传送自选落点</button>
+        </div>
+        <div style="display:flex; gap:10px; align-items:center; font-size:12px; color:var(--muted);">
+          <label style="display:inline-flex; align-items:center; gap:4px; cursor:pointer;">
+            <input type="checkbox" id="simShowTrail" checked /> 显示轨迹
+          </label>
+          <label style="display:inline-flex; align-items:center; gap:4px; cursor:pointer;">
+            <input type="checkbox" id="simShowHint" /> 叠加推荐路线
+          </label>
+        </div>
+      </div>
+
+      <div id="simDropZone" class="drop-zone">
+        <div style="font-size:28px;">🎮</div>
+        <div style="font-size:15px; font-weight:700; margin-top:4px;">上传或粘贴（Ctrl+V）关卡截图，抽象成交互式六边形棋盘试玩</div>
+        <p>支持点击方向/射线滑行 · 键盘 WASD/Q/E 方向 · 自主探索传送落点 · 自动记录最少步数路线</p>
+      </div>
+
+      <div id="simBanner" class="sim-banner portal hidden"></div>
+
+      <div id="simCanvasWrap" class="canvas-wrap hidden">
+        <canvas id="simCanvas"></canvas>
+      </div>
+      <div id="simKeyHint" class="hint hidden" style="margin-top:8px; text-align:center;">
+        操作：点击棋盘上任意方向/射线滑行，或用键盘 <strong>W(上) S(下) E(右上) D(右下) Q(左上) A(左下)</strong> · <strong>Ctrl+Z</strong> 撤销 · <strong>R</strong> 重开
+      </div>
+    </section>
+
+    <!-- Right: Status, Live Advisor, Best Records -->
+    <section style="display:flex; flex-direction:column; gap:14px;">
+      <div class="card">
+        <div class="card-title">
+          <span>1. 对局状态与操作</span>
+          <span id="simBoardBadge" class="badge-pill">等待棋盘</span>
+        </div>
+        <div class="stats-grid" style="grid-template-columns: repeat(4, 1fr);">
+          <div class="stat-box"><div class="stat-val" id="simSlides">0</div><div class="stat-lbl">当前步数</div></div>
+          <div class="stat-box"><div class="stat-val" id="simRemSnow">-</div><div class="stat-lbl">剩余积雪</div></div>
+          <div class="stat-box"><div class="stat-val" id="simPortals">0</div><div class="stat-lbl">传送次数</div></div>
+          <div class="stat-box"><div class="stat-val" id="simBestSlides" style="color:#facc15;">-</div><div class="stat-lbl">最少纪录</div></div>
+        </div>
+        <div style="display:flex; flex-wrap:wrap; gap:8px;">
+          <button id="simUndo" class="btn" disabled>↩️ 撤销一步</button>
+          <button id="simRestart" class="btn" disabled>🔄 重开本关</button>
+          <button id="simRandLand" class="btn" disabled>🎲 随机落点</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span>2. 实时推荐策略助手</span>
+          <label style="font-size:12px; color:var(--muted); font-weight:500; display:inline-flex; align-items:center; gap:4px; cursor:pointer;">
+            <input type="checkbox" id="simAdvisorToggle" checked /> 实时计算推荐
+          </label>
+        </div>
+        <div class="advisor-box">
+          <div id="simAdvisorSummary" class="hint">载入棋盘后将自动给出每一步的实时最优推荐，也可完全按自己的想法探索。</div>
+          <div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:8px;">
+            <button id="simAutoStep" class="btn btn-primary" style="padding:5px 11px; font-size:12px;" disabled>按推荐走 1 步</button>
+            <button id="simToggleHintBtn" class="btn" style="padding:5px 11px; font-size:12px;" disabled>在棋盘高亮推荐路线</button>
+          </div>
+          <div id="simAdvisorSteps" style="margin-top:8px;"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span>3. 本关最少步数纪录与复盘</span>
+          <button id="simClearRecords" class="btn" style="padding:3px 8px; font-size:11.5px;" disabled>清空纪录</button>
+        </div>
+        <div style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+          <button id="simShowBest" class="btn" style="padding:5px 10px; font-size:12px;" disabled>👁️ 在棋盘显示最佳路线</button>
+          <button id="simExportBest" class="btn" style="padding:5px 10px; font-size:12px;" disabled>💾 导出最佳路线 JSON</button>
+        </div>
+        <div id="simRecordsList" style="max-height:170px; overflow-y:auto;">
+          <span class="hint">通关一次后，会自动把本关步数最少的路线保存下来。</span>
+        </div>
+        <details style="margin-top:8px;">
+          <summary>本局已走步骤明细</summary>
+          <div id="simMoveLog" class="steps-list" style="margin-top:6px; max-height:140px;">
+            <span class="hint">暂无步骤</span>
+          </div>
+        </details>
+      </div>
+    </section>
+  </main>
+
+  <script>
+  (() => {
+    "use strict";
+
+    // ============================================================
+    // 1. Hex Utilities & Constants
+    // ============================================================
+    const DIRS = ["N", "S", "NE", "SE", "NW", "SW"];
+    const DIR_CN = { N: "上", S: "下", NE: "右上", SE: "右下", NW: "左上", SW: "左下" };
+    const OPP = { N: "S", S: "N", NE: "SW", SW: "NE", NW: "SE", SE: "NW" };
+
+    function stepHex(c, r, d) {
+      if (d === "N") return [c, r - 1];
+      if (d === "S") return [c, r + 1];
+      if ((c & 1) === 0) {
+        if (d === "NE") return [c + 1, r - 1];
+        if (d === "SE") return [c + 1, r];
+        if (d === "NW") return [c - 1, r - 1];
+        return [c - 1, r];
+      } else {
+        if (d === "NE") return [c + 1, r];
+        if (d === "SE") return [c + 1, r + 1];
+        if (d === "NW") return [c - 1, r];
+        return [c - 1, r + 1];
+      }
+    }
+
+    function cellKey(c, r) {
+      return `${c},${r}`;
+    }
+
+    function cellCenter(c, r, geom) {
+      return [
+        geom.x0 + c * geom.dx,
+        geom.y0 + (r + ((c & 1) ? 0.5 : 0.0)) * geom.dy
+      ];
+    }
+
+    // ============================================================
+    // 2. Auto Hex-Grid Detector & Classifier
+    // ============================================================
+    function medianOfArray(arr) {
+      arr.sort((a, b) => a - b);
+      const mid = arr.length >> 1;
+      return arr.length & 1 ? arr[mid] : 0.5 * (arr[mid - 1] + arr[mid]);
+    }
+
+    function detectGridGeometry(data, W, H) {
+      const lum = new Float32Array(W * H);
+      for (let i = 0, p = 0; i < data.length; i += 4, p++) {
+        lum[p] = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+      }
+      const gy = new Float32Array(W * H);
+      for (let y = 1; y < H - 1; y++) {
+        const row = y * W;
+        const rowUp = (y - 1) * W;
+        const rowDn = (y + 1) * W;
+        for (let x = 0; x < W; x++) {
+          gy[row + x] = Math.abs(lum[rowDn + x] - lum[rowUp + x]);
+        }
+      }
+
+      const yTop = Math.floor(0.155 * H);
+      const yBot = Math.floor(0.875 * H);
+      const xL = Math.floor(0.06 * W);
+      const xR = Math.floor(0.94 * W);
+      const lenY = yBot - yTop;
+      const spanX = xR - xL;
+
+      const py = new Float64Array(lenY);
+      let pySum = 0;
+      for (let y = yTop; y < yBot; y++) {
+        let s = 0;
+        const row = y * W;
+        for (let x = xL; x < xR; x++) {
+          const v = gy[row + x] - 10;
+          if (v > 0) s += v > 50 ? 50 : v;
+        }
+        const m = s / spanX;
+        py[y - yTop] = m;
+        pySum += m;
+      }
+      const pyMean = pySum / lenY;
+      const pyZ = new Float64Array(lenY);
+      for (let i = 0; i < lenY; i++) pyZ[i] = py[i] - pyMean;
+
+      // Coarse autocorrelation for half_dy
+      const minH = Math.max(12, Math.floor(0.024 * H));
+      const maxH = Math.floor(0.055 * H);
+      let bestH = minH;
+      let bestAc = -1e18;
+      for (let h = minH; h <= maxH; h++) {
+        let ac1 = 0;
+        const n1 = lenY - h;
+        for (let i = 0; i < n1; i++) ac1 += pyZ[i] * pyZ[i + h];
+        ac1 /= n1;
+        let ac2 = 0;
+        if (2 * h < lenY) {
+          const n2 = lenY - 2 * h;
+          for (let i = 0; i < n2; i++) ac2 += pyZ[i] * pyZ[i + 2 * h];
+          ac2 /= n2;
+        }
+        const sc = ac1 + 1.4 * ac2;
+        if (sc > bestAc) {
+          bestAc = sc;
+          bestH = h;
+        }
+      }
+
+      // Sub-pixel Fourier refinement of half_dy
+      let bestHdy = bestH;
+      let bestYph = 0;
+      let bestFscore = -1e18;
+      for (let k = 0; k <= 120; k++) {
+        const hdy = bestH - 1.5 + (3.0 * k) / 120;
+        const w = (2 * Math.PI) / hdy;
+        let c1 = 0, s1 = 0, c2 = 0, s2 = 0;
+        for (let i = 0; i < lenY; i++) {
+          const a = w * i;
+          const v = pyZ[i];
+          c1 += v * Math.cos(a);
+          s1 += v * Math.sin(a);
+          c2 += v * Math.cos(2 * a);
+          s2 += v * Math.sin(2 * a);
+        }
+        const amp1 = Math.hypot(c1, s1);
+        const amp2 = Math.hypot(c2, s2);
+        const sc = amp1 + 0.5 * amp2;
+        if (sc > bestFscore) {
+          bestFscore = sc;
+          bestHdy = hdy;
+          let ph = (Math.atan2(s1, c1) * hdy) / (2 * Math.PI);
+          bestYph = ((ph % hdy) + hdy) % hdy;
+        }
+      }
+
+      const dyEst = 2.0 * bestHdy;
+      const bestSeamY = yTop + bestYph;
+
+      // Horizontal pitch dx & phase x0 from alternating seams
+      const sEven = new Float64Array(W);
+      const sOdd = new Float64Array(W);
+      let seamIdx = 0;
+      for (let y = bestSeamY; y < yBot; y += bestHdy, seamIdx++) {
+        const yi = Math.round(y);
+        const y0b = Math.max(0, yi - 2);
+        const y1b = Math.min(H - 1, yi + 2);
+        const target = (seamIdx & 1) === 0 ? sEven : sOdd;
+        for (let x = xL; x < xR; x++) {
+          let mx = 0;
+          for (let yy = y0b; yy <= y1b; yy++) {
+            const v = gy[yy * W + x];
+            if (v > mx) mx = v;
+          }
+          target[x] += mx;
+        }
+      }
+      const diffX = new Float64Array(W);
+      for (let x = xL; x < xR; x++) diffX[x] = sEven[x] - sOdd[x];
+
+      const dxInit = dyEst / 1.075;
+      let bestDx = dxInit;
+      let bestXp = 0;
+      let bestXs = -1e18;
+      for (let k = 0; k <= 60; k++) {
+        const dxC = dxInit * (0.94 + (0.12 * k) / 60);
+        const w = Math.PI / dxC;
+        let cv = 0, sv = 0;
+        for (let x = xL; x < xR; x++) {
+          const a = w * x;
+          const v = diffX[x];
+          cv += v * Math.cos(a);
+          sv += v * Math.sin(a);
+        }
+        const amp = Math.hypot(cv, sv);
+        if (amp > bestXs) {
+          bestXs = amp;
+          bestDx = dxC;
+          let xp = (Math.atan2(sv, cv) * dxC) / Math.PI;
+          bestXp = ((xp % (2 * dxC)) + 2 * dxC) % (2 * dxC);
+        }
+      }
+
+      let x0 = ((bestXp + bestDx) % (2 * bestDx) + 2 * bestDx) % (2 * bestDx);
+      while (x0 - 2 * bestDx >= 0.04 * W) x0 -= 2 * bestDx;
+      let y0 = bestSeamY;
+      while (y0 - dyEst >= 0.14 * H) y0 -= dyEst;
+
+      return { geom: { x0, y0, dx: bestDx, dy: dyEst }, lum };
+    }
+
+    function classifyCells(data, W, H, geom, lumInput) {
+      let lum = lumInput;
+      if (!lum) {
+        lum = new Float32Array(W * H);
+        for (let i = 0, p = 0; i < data.length; i += 4, p++) {
+          lum[p] = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+        }
+      }
+      const { x0, y0, dx, dy } = geom;
+      const rad = Math.max(5, Math.round(dx * 0.25));
+      const rad2 = Math.max(8, Math.round(dx * 0.40));
+      const dogThresh = Math.max(30, Math.floor(0.004 * dx * dy));
+
+      function classifyOne(cx, cy) {
+        if (!(dx * 0.4 < cx && cx < W - dx * 0.4 && 0.165 * H < cy && cy < 0.875 * H)) {
+          return { type: "EMPTY", redCnt: 0 };
+        }
+        const ix = Math.round(cx);
+        const iy = Math.round(cy);
+
+        // 1. Dog (START): red hat/scarf
+        const dyTop = Math.max(0, iy - Math.round(dy * 0.42));
+        const dyBot = Math.min(H - 1, iy + Math.round(dy * 0.25));
+        const dxL = Math.max(0, ix - rad2);
+        const dxR = Math.min(W - 1, ix + rad2);
+        let redCnt = 0;
+        for (let y = dyTop; y <= dyBot; y++) {
+          const row = y * W;
+          for (let x = dxL; x <= dxR; x++) {
+            const p = (row + x) << 2;
+            if (data[p] > 170 && data[p + 1] < 85 && data[p + 2] < 85) redCnt++;
+          }
+        }
+        if (redCnt > dogThresh) {
+          return { type: "START", redCnt };
+        }
+
+        // 2. Portal: bright magenta
+        const y2a = Math.max(0, iy - rad2), y2b = Math.min(H - 1, iy + rad2);
+        let magCnt = 0, tot2 = 0;
+        for (let y = y2a; y <= y2b; y++) {
+          const row = y * W;
+          for (let x = dxL; x <= dxR; x++) {
+            const p = (row + x) << 2;
+            tot2++;
+            if (data[p] > 160 && data[p + 1] < 95 && data[p + 2] > 160) magCnt++;
+          }
+        }
+        if (tot2 > 0 && magCnt / tot2 > 0.12) {
+          return { type: "PORTAL", redCnt: 0 };
+        }
+
+        // 3. Median RGB in inner patch
+        const y1a = Math.max(0, iy - rad), y1b = Math.min(H - 1, iy + rad);
+        const x1a = Math.max(0, ix - rad), x1b = Math.min(W - 1, ix + rad);
+        const rs = [], gs = [], bs = [];
+        for (let y = y1a; y <= y1b; y++) {
+          const row = y * W;
+          for (let x = x1a; x <= x1b; x++) {
+            const p = (row + x) << 2;
+            rs.push(data[p]);
+            gs.push(data[p + 1]);
+            bs.push(data[p + 2]);
+          }
+        }
+        const medR = medianOfArray(rs);
+        const medG = medianOfArray(gs);
+        const medB = medianOfArray(bs);
+
+        // 4. Cleared Ice (blue)
+        if (medR < 130 && medG > 150 && medB > 220 && (medB - medR) > 120) {
+          return { type: "ICE", redCnt: 0 };
+        }
+        // 5. Rock
+        if (medR >= 55 && medR <= 138 && medG >= 55 && medG <= 142 && medB >= 120 && medB <= 200 &&
+            Math.abs(medG - medR) < 22 && (medB - medR) > 25) {
+          return { type: "ROCK", redCnt: 0 };
+        }
+        // 6. Snow vs Empty (hex border edge check)
+        if (medR >= 170 && medR <= 225 && medG >= 185 && medG <= 238 && medB >= 215 && medB <= 255 && (medB - medR) >= 22) {
+          const rx = dx * 0.6667, ry = dy * 0.50;
+          const verts = [
+            [cx - rx, cy], [cx - rx * 0.5, cy - ry], [cx + rx * 0.5, cy - ry],
+            [cx + rx, cy], [cx + rx * 0.5, cy + ry], [cx - rx * 0.5, cy + ry]
+          ];
+          let hits = 0;
+          const sideMeds = [];
+          const ts = [0.25, 0.4, 0.5, 0.6, 0.75];
+          for (let e = 0; e < 6; e++) {
+            const [x1, y1] = verts[e];
+            const [x2, y2] = verts[(e + 1) % 6];
+            const ex = x2 - x1, ey = y2 - y1;
+            const L = Math.hypot(ex, ey);
+            const nx = -ey / L, ny = ex / L;
+            const edgeGrads = [];
+            for (const t of ts) {
+              const px = x1 + ex * t, py_ = y1 + ey * t;
+              let mn = 1e9, mx = -1e9, cnt = 0;
+              for (let d = -4; d <= 4; d++) {
+                const jx = Math.round(px + nx * d), jy = Math.round(py_ + ny * d);
+                if (jx >= 0 && jx < W && jy >= 0 && jy < H) {
+                  const v = lum[jy * W + jx];
+                  if (v < mn) mn = v;
+                  if (v > mx) mx = v;
+                  cnt++;
+                }
+              }
+              if (cnt >= 5) edgeGrads.push(mx - mn);
+            }
+            const g = edgeGrads.length ? medianOfArray(edgeGrads) : 0;
+            sideMeds.push(g);
+            if (g > 18) hits++;
+          }
+          if (hits >= 4 && medianOfArray(sideMeds) >= 30.0) {
+            return { type: "SNOW", redCnt: 0 };
+          }
+        }
+        return { type: "EMPTY", redCnt: 0 };
+      }
+
+      const raw = new Map();
+      const startCandidates = new Map();
+      const cMax = Math.floor((W - x0) / dx) + 2;
+      const rMax = Math.floor((H - y0) / dy) + 2;
+      for (let c = -1; c <= cMax; c++) {
+        for (let r = -1; r <= rMax; r++) {
+          const [cx, cy] = cellCenter(c, r, geom);
+          const res = classifyOne(cx, cy);
+          if (res.type !== "EMPTY") {
+            const k = cellKey(c, r);
+            raw.set(k, res.type);
+            if (res.type === "START") startCandidates.set(k, res.redCnt);
+          }
+        }
+      }
+
+      // Connected-component filter: always keep the LARGEST component (the game board),
+      // and ensure at most one START (highest redCnt) inside that component.
+      if (raw.size === 0) return raw;
+      const visited = new Set();
+      let targetComp = null;
+      for (const k of raw.keys()) {
+        if (visited.has(k)) continue;
+        const comp = new Set([k]);
+        const q = [k];
+        visited.add(k);
+        for (let qi = 0; qi < q.length; qi++) {
+          const [c, r] = q[qi].split(",").map(Number);
+          for (const d of DIRS) {
+            const [nc, nr] = stepHex(c, r, d);
+            const nk = cellKey(nc, nr);
+            if (raw.has(nk) && !visited.has(nk)) {
+              visited.add(nk);
+              comp.add(nk);
+              q.push(nk);
+            }
+          }
+        }
+        if (!targetComp || comp.size > targetComp.size) targetComp = comp;
+      }
+
+      const filtered = new Map();
+      let bestStart = null, bestStartRed = -1;
+      for (const k of targetComp) {
+        const t = raw.get(k);
+        if (t === "START") {
+          const rc = startCandidates.get(k) || 0;
+          if (rc > bestStartRed) {
+            if (bestStart) filtered.set(bestStart, "SNOW");
+            bestStartRed = rc;
+            bestStart = k;
+            filtered.set(k, "START");
+          } else {
+            filtered.set(k, "SNOW");
+          }
+        } else {
+          filtered.set(k, t);
+        }
+      }
+      return filtered;
+    }
+
+    function refineGeometryWithPortals(data, W, H, geom, cells) {
+      const portals = [];
+      const rad = Math.round(geom.dx * 0.45);
+      for (const [k, t] of cells.entries()) {
+        if (t !== "PORTAL") continue;
+        const [c, r] = k.split(",").map(Number);
+        const [cx, cy] = cellCenter(c, r, geom);
+        const ix = Math.round(cx), iy = Math.round(cy);
+        let sx = 0, sy = 0, cnt = 0;
+        for (let y = Math.max(0, iy - rad); y <= Math.min(H - 1, iy + rad); y++) {
+          const row = y * W;
+          for (let x = Math.max(0, ix - rad); x <= Math.min(W - 1, ix + rad); x++) {
+            const p = (row + x) << 2;
+            if (data[p] > 165 && data[p + 1] < 85 && data[p + 2] > 165) {
+              sx += x; sy += y; cnt++;
+            }
+          }
+        }
+        if (cnt > 200) {
+          portals.push({ c, rEff: r + ((c & 1) ? 0.5 : 0.0), px: sx / cnt, py: sy / cnt });
+        }
+      }
+      if (portals.length < 2) return geom;
+
+      // Least squares fit: px = x0 + dx * c, py = y0 + dy * rEff
+      const n = portals.length;
+      let sc = 0, sc2 = 0, spx = 0, scpx = 0;
+      let sr = 0, sr2 = 0, spy = 0, srpy = 0;
+      for (const p of portals) {
+        sc += p.c; sc2 += p.c * p.c; spx += p.px; scpx += p.c * p.px;
+        sr += p.rEff; sr2 += p.rEff * p.rEff; spy += p.py; srpy += p.rEff * p.py;
+      }
+      const detX = n * sc2 - sc * sc;
+      const detY = n * sr2 - sr * sr;
+      let { x0, y0, dx, dy } = geom;
+      if (detX > 1e-6) {
+        const dxNew = (n * scpx - sc * spx) / detX;
+        const x0New = (spx - dxNew * sc) / n;
+        if (Math.abs(dxNew - dx) / dx < 0.035) {
+          dx = dxNew; x0 = x0New;
+        }
+      }
+      if (detY > 1e-6) {
+        const dyNew = (n * srpy - sr * spy) / detY;
+        const y0New = (spy - dyNew * sr) / n;
+        if (Math.abs(dyNew - dy) / dy < 0.035) {
+          dy = dyNew; y0 = y0New;
+        }
+      }
+      return { x0, y0, dx, dy };
+    }
+
+    // ============================================================
+    // 3. Inline Web Worker Solver (Exact BFS / Dial's / Beam)
+    // ============================================================
+    const WORKER_SRC = `
+      "use strict";
+      const DIRS = ["N", "S", "NE", "SE", "NW", "SW"];
+      const OPP_IDX = [1, 0, 5, 4, 3, 2];
+
+      function popcnt32(v) {
+        v = v - ((v >>> 1) & 0x55555555);
+        v = (v & 0x33333333) + ((v >>> 2) & 0x33333333);
+        return (((v + (v >>> 4)) & 0x0f0f0f0f) * 0x01010101) >>> 24;
+      }
+
+      function stepHex(c, r, d) {
+        if (d === 0) return [c, r - 1];
+        if (d === 1) return [c, r + 1];
+        if ((c & 1) === 0) {
+          if (d === 2) return [c + 1, r - 1];
+          if (d === 3) return [c + 1, r];
+          if (d === 4) return [c - 1, r - 1];
+          return [c - 1, r];
+        } else {
+          if (d === 2) return [c + 1, r];
+          if (d === 3) return [c + 1, r + 1];
+          if (d === 4) return [c - 1, r];
+          return [c - 1, r + 1];
+        }
+      }
+
+      function buildGraph(cellsArr) {
+        const passable = new Set();
+        const portals = new Set();
+        const snowList = [];
+        let start = null;
+        for (const [k, t] of cellsArr) {
+          if (t === "ROCK" || t === "EMPTY") continue;
+          passable.add(k);
+          if (t === "PORTAL") portals.add(k);
+          else if (t === "START") start = k;
+          else if (t === "SNOW") snowList.push(k);
+        }
+        snowList.sort();
+        const snowIdx = new Map();
+        snowList.forEach((k, i) => snowIdx.set(k, i));
+
+        if (!start) return { error: "未检测到起点（小狗），请先点击任意有效格子设为起点。" };
+        if (snowList.length === 0) return { error: "当前没有待消除的积雪格！" };
+
+        function slide(posKey, dirIdx) {
+          let [c, r] = posKey.split(",").map(Number);
+          const path = [];
+          while (true) {
+            const [nc, nr] = stepHex(c, r, dirIdx);
+            const nk = nc + "," + nr;
+            if (!passable.has(nk)) break;
+            c = nc; r = nr;
+            path.push(nk);
+            if (portals.has(nk)) break;
+          }
+          return [c + "," + r, path];
+        }
+
+        const stops = [start];
+        const stopId = new Map([[start, 0]]);
+        for (let qi = 0; qi < stops.length; qi++) {
+          const u = stops[qi];
+          for (let d = 0; d < 6; d++) {
+            const [v, path] = slide(u, d);
+            if (path.length && !portals.has(v) && !stopId.has(v)) {
+              stopId.set(v, stops.length);
+              stops.push(v);
+            }
+          }
+        }
+
+        const nSnow = snowList.length;
+        const adj = Array.from({ length: stops.length }, () => []);
+        let nonPortalLo = 0, nonPortalHi = 0;
+        let coverableLo = 0, coverableHi = 0;
+        let coverableBig = 0n;
+        for (let uid = 0; uid < stops.length; uid++) {
+          const u = stops[uid];
+          for (let d = 0; d < 6; d++) {
+            const [v, path] = slide(u, d);
+            if (!path.length) continue;
+            let lo = 0, hi = 0;
+            let bigM = 0n;
+            const pIdx = new Int16Array(path.length);
+            for (let i = 0; i < path.length; i++) {
+              const si = snowIdx.get(path[i]);
+              if (si !== undefined) {
+                pIdx[i] = si;
+                if (nSnow <= 64) {
+                  if (si < 32) lo |= (1 << si);
+                  else hi |= (1 << (si - 32));
+                } else {
+                  bigM |= (1n << BigInt(si));
+                }
+              } else {
+                pIdx[i] = -1;
+              }
+            }
+            const isP = portals.has(v);
+            if (nSnow <= 64) {
+              coverableLo |= lo; coverableHi |= hi;
+              if (!isP) { nonPortalLo |= lo; nonPortalHi |= hi; }
+            } else {
+              coverableBig |= bigM;
+            }
+            adj[uid].push({
+              dir: d,
+              vid: isP ? -1 : stopId.get(v),
+              portalPos: isP ? v : null,
+              lo: lo >>> 0,
+              hi: hi >>> 0,
+              bigM,
+              len: path.length,
+              pIdx,
+              path
+            });
+          }
+        }
+
+        let kill1Step = null;
+        if (nSnow <= 64) {
+          kill1Step = Array.from({ length: nSnow }, () => new Array(nSnow).fill(null));
+          for (let i = 0; i < nSnow; i++) {
+            const u = snowList[i];
+            for (let d = 0; d < 6; d++) {
+              const [v, path] = slide(u, d);
+              if (!path.length) continue;
+              const isP = portals.has(v);
+              const directHit = new Set();
+              for (let k = 0; k < path.length; k++) {
+                const sj = snowIdx.get(path[k]);
+                if (sj !== undefined && sj !== i) {
+                  directHit.add(sj);
+                  if (!kill1Step[i][sj] || kill1Step[i][sj].viaPortal) {
+                    kill1Step[i][sj] = { dir: d, to: path[k], path: path.slice(0, k + 1), viaPortal: false };
+                  }
+                }
+              }
+              if (isP) {
+                for (let j = 0; j < nSnow; j++) {
+                  if (j === i || directHit.has(j)) continue;
+                  if (!kill1Step[i][j]) {
+                    kill1Step[i][j] = { dir: d, to: v, path, viaPortal: true };
+                  }
+                }
+              }
+            }
+          }
+        }
+
+        let targetLo = 0, targetHi = 0, targetBig = 0n, targetCount = nSnow;
+        let canFullNoPortal = false, canFullWithPortal = false;
+        if (nSnow <= 64) {
+          for (let i = 0; i < nSnow; i++) {
+            if (i < 32) targetLo = (targetLo | (1 << i)) >>> 0;
+            else targetHi = (targetHi | (1 << (i - 32))) >>> 0;
+          }
+          targetCount = nSnow;
+          if ((nonPortalLo >>> 0) === targetLo && (nonPortalHi >>> 0) === targetHi) {
+            canFullNoPortal = true;
+            canFullWithPortal = true;
+          } else {
+            for (let uid = 0; uid < adj.length; uid++) {
+              for (const e of adj[uid]) {
+                if (e.vid !== -1) continue;
+                const uLo = (nonPortalLo | e.lo) >>> 0;
+                const uHi = (nonPortalHi | e.hi) >>> 0;
+                const rem = nSnow - (popcnt32(uLo) + popcnt32(uHi));
+                if (rem === 0) canFullNoPortal = true;
+                if (rem <= 2) canFullWithPortal = true;
+              }
+            }
+          }
+        } else {
+          targetBig = (1n << BigInt(nSnow)) - 1n;
+          targetCount = nSnow;
+          canFullNoPortal = (coverableBig === targetBig);
+          canFullWithPortal = canFullNoPortal;
+        }
+
+        let allNonPortal = null, snowToAllId = null, allAdj = null;
+        if (nSnow <= 64) {
+          allNonPortal = [];
+          const allId = new Map();
+          for (const k of passable) {
+            if (!portals.has(k)) {
+              allId.set(k, allNonPortal.length);
+              allNonPortal.push(k);
+            }
+          }
+          snowToAllId = new Int16Array(nSnow);
+          for (let i = 0; i < nSnow; i++) snowToAllId[i] = allId.get(snowList[i]);
+          allAdj = Array.from({ length: allNonPortal.length }, () => []);
+          for (let uid = 0; uid < allNonPortal.length; uid++) {
+            const u = allNonPortal[uid];
+            for (let d = 0; d < 6; d++) {
+              const [v, path] = slide(u, d);
+              if (!path.length) continue;
+              let lo = 0, hi = 0;
+              for (let i = 0; i < path.length; i++) {
+                const si = snowIdx.get(path[i]);
+                if (si !== undefined) {
+                  if (si < 32) lo |= (1 << si);
+                  else hi |= (1 << (si - 32));
+                }
+              }
+              allAdj[uid].push({
+                dir: d,
+                vid: portals.has(v) ? -1 : allId.get(v),
+                portalPos: portals.has(v) ? v : null,
+                lo: lo >>> 0,
+                hi: hi >>> 0,
+                len: path.length,
+                path
+              });
+            }
+          }
+        }
+
+        return {
+          stops, adj, snowList, kill1Step, nSnow,
+          allNonPortal, snowToAllId, allAdj,
+          targetLo, targetHi, targetBig, targetCount,
+          canFullNoPortal, canFullWithPortal
+        };
+      }
+
+      function findUnsetIndices(targetLo, targetHi, nLo, nHi) {
+        const out = [];
+        let remLo = (targetLo & (~nLo)) >>> 0;
+        while (remLo !== 0) {
+          const lsb = (remLo & -remLo) >>> 0;
+          out.push(31 - Math.clz32(lsb));
+          remLo = (remLo ^ lsb) >>> 0;
+        }
+        let remHi = (targetHi & (~nHi)) >>> 0;
+        while (remHi !== 0) {
+          const lsb = (remHi & -remHi) >>> 0;
+          out.push(32 + 31 - Math.clz32(lsb));
+          remHi = (remHi ^ lsb) >>> 0;
+        }
+        return out;
+      }
+
+      // Open-addressed hash table for 64-bit (lo, hi) + 10-bit uid
+      class VisitedSet64 {
+        constructor(pow2) {
+          this.cap = 1 << pow2;
+          this.mask = this.cap - 1;
+          this.kLo = new Uint32Array(this.cap);
+          this.kHi = new Uint32Array(this.cap);
+          this.kUid = new Int16Array(this.cap);
+          this.kUid.fill(-1);
+          this.val = new Uint8Array(this.cap);
+          this.size = 0;
+        }
+        hash(lo, hi, uid) {
+          let h = Math.imul(lo ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(hi ^ (uid * 0xc2b2ae35), 0x27d4eb2f);
+          h ^= h >>> 16;
+          return h & this.mask;
+        }
+        addIfAbsent(lo, hi, uid) {
+          if (this.size * 10 >= this.cap * 7) this.grow();
+          let idx = this.hash(lo, hi, uid);
+          while (true) {
+            const curU = this.kUid[idx];
+            if (curU === -1) {
+              this.kUid[idx] = uid;
+              this.kLo[idx] = lo;
+              this.kHi[idx] = hi;
+              this.size++;
+              return true;
+            }
+            if (curU === uid && this.kLo[idx] === lo && this.kHi[idx] === hi) return false;
+            idx = (idx + 1) & this.mask;
+          }
+        }
+        getOrInsertMin(lo, hi, uid, revVal) {
+          if (this.size * 10 >= this.cap * 7) this.grow();
+          let idx = this.hash(lo, hi, uid);
+          while (true) {
+            const curU = this.kUid[idx];
+            if (curU === -1) {
+              this.kUid[idx] = uid;
+              this.kLo[idx] = lo;
+              this.kHi[idx] = hi;
+              this.val[idx] = revVal;
+              this.size++;
+              return true;
+            }
+            if (curU === uid && this.kLo[idx] === lo && this.kHi[idx] === hi) {
+              if (revVal < this.val[idx]) {
+                this.val[idx] = revVal;
+                return true;
+              }
+              return false;
+            }
+            idx = (idx + 1) & this.mask;
+          }
+        }
+        getVal(lo, hi, uid) {
+          let idx = this.hash(lo, hi, uid);
+          while (true) {
+            const curU = this.kUid[idx];
+            if (curU === -1) return 255;
+            if (curU === uid && this.kLo[idx] === lo && this.kHi[idx] === hi) return this.val[idx];
+            idx = (idx + 1) & this.mask;
+          }
+        }
+        grow() {
+          const oldCap = this.cap;
+          const oLo = this.kLo, oHi = this.kHi, oUid = this.kUid, oVal = this.val;
+          this.cap = oldCap << 1;
+          this.mask = this.cap - 1;
+          this.kLo = new Uint32Array(this.cap);
+          this.kHi = new Uint32Array(this.cap);
+          this.kUid = new Int16Array(this.cap);
+          this.kUid.fill(-1);
+          this.val = new Uint8Array(this.cap);
+          this.size = 0;
+          for (let i = 0; i < oldCap; i++) {
+            const u = oUid[i];
+            if (u === -1) continue;
+            let idx = this.hash(oLo[i], oHi[i], u);
+            while (this.kUid[idx] !== -1) idx = (idx + 1) & this.mask;
+            this.kUid[idx] = u;
+            this.kLo[idx] = oLo[i];
+            this.kHi[idx] = oHi[i];
+            this.val[idx] = oVal[i];
+            this.size++;
+          }
+        }
+      }
+
+      function computeFinishAddRev(maskLo, maskHi, edge, targetLo, targetHi) {
+        const remLo = (targetLo & (~maskLo)) >>> 0;
+        const remHi = (targetHi & (~maskHi)) >>> 0;
+        const remCnt = popcnt32(remLo) + popcnt32(remHi);
+        let gotLo = 0, gotHi = 0, effLen = 0;
+        const pIdx = edge.pIdx;
+        for (let i = 0; i < pIdx.length; i++) {
+          effLen++;
+          const si = pIdx[i];
+          if (si >= 0) {
+            if (si < 32) {
+              const b = (1 << si) >>> 0;
+              if (remLo & b) gotLo = (gotLo | b) >>> 0;
+            } else {
+              const b = (1 << (si - 32)) >>> 0;
+              if (remHi & b) gotHi = (gotHi | b) >>> 0;
+            }
+            if (gotLo === remLo && gotHi === remHi) break;
+          }
+        }
+        return { effLen, addRev: effLen - remCnt };
+      }
+
+      function isBetterSlidesWin(a, b) {
+        if (!b) return true;
+        if (a.totalSlides !== b.totalSlides) return a.totalSlides < b.totalSlides;
+        if (a.rev !== b.rev) return a.rev < b.rev;
+        if (a.ut !== b.ut) return a.ut < b.ut;
+        return a.kindRank < b.kindRank;
+      }
+
+      function solveMinSlides64(g, usePortalEndgame) {
+        const { adj, targetLo, targetHi, targetCount, snowList, kill1Step } = g;
+        const vis = new VisitedSet64(18);
+        vis.addIfAbsent(0, 0, 0);
+
+        const MAX_NODES = 4200000;
+        const pParent = new Int32Array(MAX_NODES);
+        const pUid = new Int16Array(MAX_NODES);
+        const pDir = new Int8Array(MAX_NODES);
+        const pRev = new Uint16Array(MAX_NODES);
+        const pUt = new Uint16Array(MAX_NODES);
+        const pLo = new Uint32Array(MAX_NODES);
+        const pHi = new Uint32Array(MAX_NODES);
+        let nodeCnt = 1;
+        pParent[0] = -1; pUid[0] = 0; pDir[0] = -1; pRev[0] = 0; pUt[0] = 0; pLo[0] = 0; pHi[0] = 0;
+
+        let frontier = [0];
+        let isExact = true;
+        let bestWin = null;
+
+        for (let depth = 1; depth <= 60; depth++) {
+          if (bestWin && depth > bestWin.totalSlides) break;
+          let maxClr = 0;
+          const nextFront = [];
+          for (let fi = 0; fi < frontier.length; fi++) {
+            const nid = frontier[fi];
+            const uid = pUid[nid];
+            const mLo = pLo[nid], mHi = pHi[nid];
+            const prevD = pDir[nid];
+            const rev = pRev[nid];
+            const ut = pUt[nid];
+            const edges = adj[uid];
+
+            for (let ei = 0; ei < edges.length; ei++) {
+              const e = edges[ei];
+              const nLo = (mLo | e.lo) >>> 0;
+              const nHi = (mHi | e.hi) >>> 0;
+              const addUt = (prevD >= 0 && e.dir === OPP_IDX[prevD]) ? 1 : 0;
+
+              if (nLo === targetLo && nHi === targetHi) {
+                const { effLen, addRev } = computeFinishAddRev(mLo, mHi, e, targetLo, targetHi);
+                const cand = {
+                  parentNode: nid, edge: e, effLen,
+                  totalSlides: depth, rev: rev + addRev, ut: ut + addUt, kindRank: 0, portalEndgame: null
+                };
+                if (isBetterSlidesWin(cand, bestWin)) bestWin = cand;
+                continue;
+              }
+
+              if (e.vid === -1) {
+                if (usePortalEndgame) {
+                  const remCnt = targetCount - (popcnt32(nLo) + popcnt32(nHi));
+                  if (remCnt === 1) {
+                    const [i0] = findUnsetIndices(targetLo, targetHi, nLo, nHi);
+                    const newClr = popcnt32((nLo ^ mLo) >>> 0) + popcnt32((nHi ^ mHi) >>> 0);
+                    const cand = {
+                      parentNode: nid, edge: e, effLen: e.len,
+                      totalSlides: depth, rev: rev + (e.len - newClr), ut: ut + addUt, kindRank: 1,
+                      portalEndgame: { type: "rem1", portal: e.portalPos, land: snowList[i0] }
+                    };
+                    if (isBetterSlidesWin(cand, bestWin)) bestWin = cand;
+                  } else if (remCnt === 2 && (!bestWin || depth + 1 <= bestWin.totalSlides)) {
+                    const [i1, i2] = findUnsetIndices(targetLo, targetHi, nLo, nHi);
+                    const k1 = kill1Step[i1][i2], k2 = kill1Step[i2][i1];
+                    if (k1 && k2) {
+                      const newClr = popcnt32((nLo ^ mLo) >>> 0) + popcnt32((nHi ^ mHi) >>> 0);
+                      const extraRev = Math.max(k1.path.length, k2.path.length) - 1;
+                      const cand = {
+                        parentNode: nid, edge: e, effLen: e.len,
+                        totalSlides: depth + 1, rev: rev + (e.len - newClr) + extraRev, ut: ut + addUt, kindRank: 2,
+                        portalEndgame: {
+                          type: "rem2",
+                          portal: e.portalPos,
+                          branches: [
+                            { label: "A", land: snowList[i1], dir: DIRS[k1.dir], to: k1.to, path: k1.path, viaPortal: k1.viaPortal },
+                            { label: "B", land: snowList[i2], dir: DIRS[k2.dir], to: k2.to, path: k2.path, viaPortal: k2.viaPortal }
+                          ]
+                        }
+                      };
+                      if (isBetterSlidesWin(cand, bestWin)) bestWin = cand;
+                    }
+                  }
+                }
+                continue;
+              }
+
+              if (bestWin && depth >= bestWin.totalSlides) continue;
+              if (vis.addIfAbsent(nLo, nHi, e.vid)) {
+                if (nodeCnt >= MAX_NODES) {
+                  isExact = false;
+                  break;
+                }
+                const cid = nodeCnt++;
+                const newClr = popcnt32((nLo ^ mLo) >>> 0) + popcnt32((nHi ^ mHi) >>> 0);
+                const clrTot = popcnt32(nLo) + popcnt32(nHi);
+                if (clrTot > maxClr) maxClr = clrTot;
+                pParent[cid] = nid;
+                pUid[cid] = e.vid;
+                pDir[cid] = e.dir;
+                pRev[cid] = rev + (e.len - newClr);
+                pUt[cid] = ut + addUt;
+                pLo[cid] = nLo;
+                pHi[cid] = nHi;
+                nextFront.push(cid);
+              }
+            }
+            if (nodeCnt >= MAX_NODES) break;
+          }
+
+          if (bestWin && bestWin.totalSlides <= depth) {
+            return reconstruct(bestWin, pParent, pUid, pDir, g, isExact);
+          }
+          if (nextFront.length === 0) break;
+
+          if (nextFront.length > 450000) {
+            isExact = false;
+            nextFront.sort((a, b) => {
+              const ca = popcnt32(pLo[a]) + popcnt32(pHi[a]);
+              const cb = popcnt32(pLo[b]) + popcnt32(pHi[b]);
+              if (cb !== ca) return cb - ca;
+              return pRev[a] - pRev[b];
+            });
+            nextFront.length = 120000;
+          }
+
+          self.postMessage({
+            type: "progress",
+            depth,
+            states: nextFront.length,
+            maxCleared: maxClr,
+            totalSnow: targetCount
+          });
+          frontier = nextFront;
+        }
+        if (bestWin) return reconstruct(bestWin, pParent, pUid, pDir, g, isExact);
+        return { error: "未能找到覆盖所有积雪的确定性路线。" };
+      }
+
+      function isBetterRevWin(a, b) {
+        if (!b) return true;
+        if (a.rev !== b.rev) return a.rev < b.rev;
+        if (a.ut !== b.ut) return a.ut < b.ut;
+        if (a.totalSlides !== b.totalSlides) return a.totalSlides < b.totalSlides;
+        return a.kindRank < b.kindRank;
+      }
+
+      function solveMinRevisits64(g, usePortalEndgame) {
+        const { adj, targetLo, targetHi, targetCount, snowList, kill1Step } = g;
+        const MAX_REV = 40;
+        const bestRev = new VisitedSet64(18);
+        bestRev.getOrInsertMin(0, 0, 0, 0);
+
+        const MAX_NODES = 4200000;
+        const pParent = new Int32Array(MAX_NODES);
+        const pUid = new Int16Array(MAX_NODES);
+        const pDir = new Int8Array(MAX_NODES);
+        const pSl = new Uint16Array(MAX_NODES);
+        const pUt = new Uint16Array(MAX_NODES);
+        const pLo = new Uint32Array(MAX_NODES);
+        const pHi = new Uint32Array(MAX_NODES);
+        let nodeCnt = 1;
+        pParent[0] = -1; pUid[0] = 0; pDir[0] = -1; pSl[0] = 0; pUt[0] = 0; pLo[0] = 0; pHi[0] = 0;
+
+        const buckets = Array.from({ length: MAX_REV + 1 }, () => []);
+        buckets[0].push(0);
+
+        let bestWin = null;
+        let isExact = true;
+
+        for (let r = 0; r <= MAX_REV; r++) {
+          if (bestWin && r > bestWin.rev) break;
+          let bq = buckets[r];
+          if (bq.length === 0) continue;
+          if (bq.length > 180000) {
+            isExact = false;
+            bq.sort((a, b) => {
+              const ca = popcnt32(pLo[a]) + popcnt32(pHi[a]);
+              const cb = popcnt32(pLo[b]) + popcnt32(pHi[b]);
+              if (cb !== ca) return cb - ca;
+              if (pUt[a] !== pUt[b]) return pUt[a] - pUt[b];
+              return pSl[a] - pSl[b];
+            });
+            bq.length = 120000;
+          }
+
+          let maxClr = 0;
+          for (let qi = 0; qi < bq.length; qi++) {
+            const nid = bq[qi];
+            const uid = pUid[nid];
+            const mLo = pLo[nid], mHi = pHi[nid];
+            if (bestRev.getVal(mLo, mHi, uid) < r) continue;
+
+            const prevD = pDir[nid];
+            const sl = pSl[nid];
+            const ut = pUt[nid];
+            const edges = adj[uid];
+
+            for (let ei = 0; ei < edges.length; ei++) {
+              const e = edges[ei];
+              const nLo = (mLo | e.lo) >>> 0;
+              const nHi = (mHi | e.hi) >>> 0;
+              const addUt = (prevD >= 0 && e.dir === OPP_IDX[prevD]) ? 1 : 0;
+
+              if (nLo === targetLo && nHi === targetHi) {
+                const { effLen, addRev } = computeFinishAddRev(mLo, mHi, e, targetLo, targetHi);
+                const cand = {
+                  parentNode: nid, edge: e, effLen,
+                  totalSlides: sl + 1, rev: r + addRev, ut: ut + addUt, kindRank: 0, portalEndgame: null
+                };
+                if (isBetterRevWin(cand, bestWin)) bestWin = cand;
+                continue;
+              }
+              if (e.vid === -1) {
+                if (usePortalEndgame) {
+                  const remCnt = targetCount - (popcnt32(nLo) + popcnt32(nHi));
+                  if (remCnt === 1) {
+                    const [i0] = findUnsetIndices(targetLo, targetHi, nLo, nHi);
+                    const newClr = popcnt32((nLo ^ mLo) >>> 0) + popcnt32((nHi ^ mHi) >>> 0);
+                    const cand = {
+                      parentNode: nid, edge: e, effLen: e.len,
+                      totalSlides: sl + 1, rev: r + (e.len - newClr), ut: ut + addUt, kindRank: 1,
+                      portalEndgame: { type: "rem1", portal: e.portalPos, land: snowList[i0] }
+                    };
+                    if (isBetterRevWin(cand, bestWin)) bestWin = cand;
+                  } else if (remCnt === 2) {
+                    const [i1, i2] = findUnsetIndices(targetLo, targetHi, nLo, nHi);
+                    const k1 = kill1Step[i1][i2], k2 = kill1Step[i2][i1];
+                    if (k1 && k2) {
+                      const newClr = popcnt32((nLo ^ mLo) >>> 0) + popcnt32((nHi ^ mHi) >>> 0);
+                      const extraRev = Math.max(k1.path.length, k2.path.length) - 1;
+                      const cand = {
+                        parentNode: nid, edge: e, effLen: e.len,
+                        totalSlides: sl + 2, rev: r + (e.len - newClr) + extraRev, ut: ut + addUt, kindRank: 2,
+                        portalEndgame: {
+                          type: "rem2",
+                          portal: e.portalPos,
+                          branches: [
+                            { label: "A", land: snowList[i1], dir: DIRS[k1.dir], to: k1.to, path: k1.path, viaPortal: k1.viaPortal },
+                            { label: "B", land: snowList[i2], dir: DIRS[k2.dir], to: k2.to, path: k2.path, viaPortal: k2.viaPortal }
+                          ]
+                        }
+                      };
+                      if (isBetterRevWin(cand, bestWin)) bestWin = cand;
+                    }
+                  }
+                }
+                continue;
+              }
+              const newClr = popcnt32((nLo ^ mLo) >>> 0) + popcnt32((nHi ^ mHi) >>> 0);
+              const nr = r + (e.len - newClr);
+              if (nr > MAX_REV || (bestWin && nr > bestWin.rev)) continue;
+              if (bestRev.getOrInsertMin(nLo, nHi, e.vid, nr)) {
+                if (nodeCnt >= MAX_NODES) {
+                  isExact = false;
+                  continue;
+                }
+                const clrTot = popcnt32(nLo) + popcnt32(nHi);
+                if (clrTot > maxClr) maxClr = clrTot;
+                const cid = nodeCnt++;
+                pParent[cid] = nid;
+                pUid[cid] = e.vid;
+                pDir[cid] = e.dir;
+                pSl[cid] = sl + 1;
+                pUt[cid] = ut + addUt;
+                pLo[cid] = nLo;
+                pHi[cid] = nHi;
+                buckets[nr].push(cid);
+              }
+            }
+          }
+          self.postMessage({
+            type: "progress",
+            depth: r,
+            states: bq.length,
+            maxCleared: maxClr,
+            totalSnow: targetCount,
+            isRevMode: true
+          });
+          buckets[r] = [];
+        }
+
+        if (bestWin) {
+          return reconstruct(bestWin, pParent, pUid, pDir, g, isExact);
+        }
+        return { error: "未能找到覆盖所有积雪的确定性路线。" };
+      }
+
+      // Beam fallback for giant boards (> 64 snow tiles)
+      function solveBigIntBeam(g, mode) {
+        const { adj, targetBig, targetCount } = g;
+        let beam = [{ uid: 0, mask: 0n, prevD: -1, rev: 0, ut: 0, sl: 0, hist: [] }];
+        const seen = new Map();
+        for (let depth = 1; depth <= 80; depth++) {
+          const nextMap = new Map();
+          let bestWin = null;
+          let maxClr = 0;
+          for (const st of beam) {
+            for (const e of adj[st.uid]) {
+              const nm = st.mask | e.bigM;
+              const addUt = (st.prevD >= 0 && e.dir === OPP_IDX[st.prevD]) ? 1 : 0;
+              if (nm === targetBig) {
+                const rem = targetBig & (~st.mask);
+                let got = 0n, effLen = 0, remCnt = 0;
+                let tmp = rem; while (tmp > 0n) { if (tmp & 1n) remCnt++; tmp >>= 1n; }
+                for (let i = 0; i < e.pIdx.length; i++) {
+                  effLen++;
+                  const si = e.pIdx[i];
+                  if (si >= 0) {
+                    const b = 1n << BigInt(si);
+                    if (rem & b) got |= b;
+                    if (got === rem) break;
+                  }
+                }
+                const cand = {
+                  rev: st.rev + (effLen - remCnt),
+                  ut: st.ut + addUt,
+                  sl: st.sl + 1,
+                  hist: [...st.hist, { uid: st.uid, edge: e, effLen }]
+                };
+                if (!bestWin || cand.rev < bestWin.rev) bestWin = cand;
+                continue;
+              }
+              if (e.vid === -1) continue;
+              let diff = nm ^ st.mask, newClr = 0;
+              while (diff > 0n) { if (diff & 1n) newClr++; diff >>= 1n; }
+              const nrev = st.rev + (e.len - newClr);
+              const nut = st.ut + addUt;
+              const key = e.vid + ":" + nm.toString(36);
+              if (seen.has(key) && seen.get(key) <= nrev) continue;
+              seen.set(key, nrev);
+              let clrTot = 0, t = nm;
+              while (t > 0n) { if (t & 1n) clrTot++; t >>= 1n; }
+              if (clrTot > maxClr) maxClr = clrTot;
+              const obj = {
+                uid: e.vid, mask: nm, prevD: e.dir, rev: nrev, ut: nut, sl: st.sl + 1, clrTot,
+                hist: [...st.hist, { uid: st.uid, edge: e, effLen: e.len }]
+              };
+              const old = nextMap.get(key);
+              if (!old || nrev < old.rev) nextMap.set(key, obj);
+            }
+          }
+          if (bestWin) {
+            const segments = bestWin.hist.map((h, i) => ({
+              step: i + 1,
+              dir: DIRS[h.edge.dir],
+              from: g.stops[h.uid],
+              to: h.edge.path[h.effLen - 1],
+              path: h.edge.path.slice(0, h.effLen)
+            }));
+            const totalSteps = segments.reduce((s, x) => s + x.path.length, 0);
+            return {
+              segments,
+              totalSlides: segments.length,
+              totalSteps,
+              revisits: totalSteps - g.targetCount,
+              uturns: bestWin.ut,
+              cleared: g.targetCount,
+              totalSnow: g.nSnow,
+              isExact: false
+            };
+          }
+          const arr = Array.from(nextMap.values());
+          if (!arr.length) break;
+          arr.sort((a, b) => mode === "min_revisits"
+            ? (a.rev - b.rev || b.clrTot - a.clrTot)
+            : (b.clrTot - a.clrTot || a.rev - b.rev));
+          if (arr.length > 25000) arr.length = 25000;
+          beam = arr;
+          self.postMessage({ type: "progress", depth, states: beam.length, maxCleared: maxClr, totalSnow: targetCount });
+        }
+        return { error: "未能找到覆盖所有积雪的路线。" };
+      }
+
+      function reconstruct(bestWin, pParent, pUid, pDir, g, isExact) {
+        const revEdges = [];
+        let cur = bestWin.parentNode;
+        const lastUid = pUid[cur];
+        revEdges.push({ uid: lastUid, edge: bestWin.edge, effLen: bestWin.effLen });
+        while (pParent[cur] !== -1) {
+          const par = pParent[cur];
+          const parUid = pUid[par];
+          const d = pDir[cur];
+          const u = pUid[cur];
+          const edge = g.adj[parUid].find(x => x.dir === d && x.vid === u);
+          revEdges.push({ uid: parUid, edge, effLen: edge.len });
+          cur = par;
+        }
+        revEdges.reverse();
+        const segments = revEdges.map((item, i) => ({
+          step: i + 1,
+          dir: DIRS[item.edge.dir],
+          from: g.stops[item.uid],
+          to: item.edge.path[item.effLen - 1],
+          path: item.edge.path.slice(0, item.effLen)
+        }));
+        const mainSteps = segments.reduce((s, x) => s + x.path.length, 0);
+        let extraSteps = 0;
+        if (bestWin.portalEndgame) {
+          if (bestWin.portalEndgame.type === "rem1") extraSteps = 1;
+          else if (bestWin.portalEndgame.type === "rem2") {
+            extraSteps = 1 + Math.max(bestWin.portalEndgame.branches[0].path.length, bestWin.portalEndgame.branches[1].path.length);
+          }
+        }
+        const totalSteps = mainSteps + extraSteps;
+        return {
+          segments,
+          totalSlides: bestWin.totalSlides || segments.length,
+          totalSteps,
+          revisits: Math.max(0, totalSteps - g.targetCount),
+          uturns: bestWin.ut,
+          cleared: g.targetCount,
+          totalSnow: g.nSnow,
+          portalEndgame: bestWin.portalEndgame || null,
+          isExact
+        };
+      }
+
+      function mulberry32(seed) {
+        let a = seed >>> 0;
+        return function() {
+          a |= 0; a = (a + 0x6D2B79F5) | 0;
+          let t = Math.imul(a ^ (a >>> 15), 1 | a);
+          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+      }
+
+      function fastRolloutRemaining64(g, startAllUid, remLo0, remHi0, rng) {
+        const { allAdj, snowToAllId } = g;
+        let uid = startAllUid;
+        let remLo = remLo0 >>> 0, remHi = remHi0 >>> 0;
+        let slides = 0;
+
+        while ((remLo !== 0 || remHi !== 0) && slides < 80) {
+          let bestWin = 99;
+          let bestNpSc = -1, bestNpCnt = 0, bestNpSl = 0, bestNpUid = -1, bestNpRL = 0, bestNpRH = 0;
+          let bestPoSc = -1, bestPoCnt = 0, bestPoSl = 0, bestPoRL = 0, bestPoRH = 0;
+
+          const qU = [uid], qLo = [0], qHi = [0], qD = [0];
+          const vis = new Set([uid + ":0:0"]);
+          for (let qi = 0; qi < qU.length; qi++) {
+            const x = qU[qi], cLo = qLo[qi], cHi = qHi[qi], d = qD[qi];
+            if (d >= 4) continue;
+            const nd = d + 1;
+            const edges = allAdj[x];
+            for (let ei = 0; ei < edges.length; ei++) {
+              const e = edges[ei];
+              const gLo = (e.lo & remLo) >>> 0;
+              const gHi = (e.hi & remHi) >>> 0;
+              const ncLo = (cLo | gLo) >>> 0;
+              const ncHi = (cHi | gHi) >>> 0;
+              const nremLo = (remLo ^ ncLo) >>> 0;
+              const nremHi = (remHi ^ ncHi) >>> 0;
+              if (nremLo === 0 && nremHi === 0) {
+                if (nd < bestWin) bestWin = nd;
+                continue;
+              }
+              const remCnt = popcnt32(nremLo) + popcnt32(nremHi);
+              const cnt = popcnt32(ncLo) + popcnt32(ncHi);
+              if (e.vid === -1) {
+                if (remCnt === 1) {
+                  if (nd < bestWin) bestWin = nd;
+                  continue;
+                }
+                const sc = (cnt + 1.0) / nd;
+                if (sc > bestPoSc || (sc === bestPoSc && cnt > bestPoCnt)) {
+                  bestPoSc = sc; bestPoCnt = cnt; bestPoSl = nd; bestPoRL = nremLo; bestPoRH = nremHi;
+                }
+                continue;
+              }
+              if (cnt > 0) {
+                const sc = cnt / nd;
+                if (sc > bestNpSc || (sc === bestNpSc && cnt > bestNpCnt)) {
+                  bestNpSc = sc; bestNpCnt = cnt; bestNpSl = nd; bestNpUid = e.vid; bestNpRL = nremLo; bestNpRH = nremHi;
+                }
+              }
+              if (nd < 4 && vis.size < 120) {
+                const vk = e.vid + ":" + ncLo + ":" + ncHi;
+                if (!vis.has(vk)) {
+                  vis.add(vk);
+                  qU.push(e.vid); qLo.push(ncLo); qHi.push(ncHi); qD.push(nd);
+                }
+              }
+            }
+          }
+
+          if (bestWin < 99) return slides + bestWin;
+          if (bestNpUid !== -1 && (bestPoSl === 0 || bestNpSc >= bestPoSc * 0.85)) {
+            slides += bestNpSl;
+            uid = bestNpUid;
+            remLo = bestNpRL;
+            remHi = bestNpRH;
+          } else if (bestPoSl > 0) {
+            slides += bestPoSl;
+            remLo = bestPoRL;
+            remHi = bestPoRH;
+            const bits = findUnsetIndices(remLo, remHi, 0, 0);
+            const chosen = bits[Math.floor(rng() * bits.length)];
+            if (chosen < 32) remLo = (remLo ^ (1 << chosen)) >>> 0;
+            else remHi = (remHi ^ (1 << (chosen - 32))) >>> 0;
+            uid = snowToAllId[chosen];
+          } else {
+            break;
+          }
+        }
+        return slides;
+      }
+
+      function evaluateOptionRollouts64(g, baseSlides, clearedLo, clearedHi, N = 240) {
+        const remLo0 = (g.targetLo & (~clearedLo)) >>> 0;
+        const remHi0 = (g.targetHi & (~clearedHi)) >>> 0;
+        const remBits = findUnsetIndices(remLo0, remHi0, 0, 0);
+        if (remBits.length === 0) {
+          return { expectedTotal: baseSlides, medianTotal: baseSlides, bestTotal: baseSlides, p90Total: baseSlides, worstTotal: baseSlides, rolloutCount: 1 };
+        }
+        const rng = mulberry32(12345);
+        const totals = new Int32Array(N);
+        let sum = 0;
+        for (let k = 0; k < N; k++) {
+          const chosen = remBits[k % remBits.length];
+          let rLo = remLo0, rHi = remHi0;
+          if (chosen < 32) rLo = (rLo ^ (1 << chosen)) >>> 0;
+          else rHi = (rHi ^ (1 << (chosen - 32))) >>> 0;
+          const uAfter = g.snowToAllId[chosen];
+          const tot = baseSlides + fastRolloutRemaining64(g, uAfter, rLo, rHi, rng);
+          totals[k] = tot;
+          sum += tot;
+        }
+        totals.sort();
+        return {
+          expectedTotal: +(sum / N).toFixed(2),
+          medianTotal: totals[N >> 1],
+          bestTotal: totals[0],
+          p90Total: totals[Math.floor(N * 0.9)],
+          worstTotal: totals[N - 1],
+          rolloutCount: N
+        };
+      }
+
+      function solveStagedPortal64(g) {
+        const { adj, targetCount } = g;
+        const vis = new VisitedSet64(16);
+        vis.addIfAbsent(0, 0, 0);
+
+        const MAX_STAGE_DEPTH = 20;
+        const MAX_NODES = 1200000;
+        const pParent = new Int32Array(MAX_NODES);
+        const pUid = new Int16Array(MAX_NODES);
+        const pDir = new Int8Array(MAX_NODES);
+        const pRev = new Uint16Array(MAX_NODES);
+        const pUt = new Uint16Array(MAX_NODES);
+        const pLo = new Uint32Array(MAX_NODES);
+        const pHi = new Uint32Array(MAX_NODES);
+        let nodeCnt = 1;
+        pParent[0] = -1; pUid[0] = 0; pDir[0] = -1; pRev[0] = 0; pUt[0] = 0; pLo[0] = 0; pHi[0] = 0;
+
+        let frontier = [0];
+        const bestByDepth = new Array(MAX_STAGE_DEPTH + 1).fill(null);
+
+        for (let depth = 1; depth <= MAX_STAGE_DEPTH; depth++) {
+          const nextFront = [];
+          for (let fi = 0; fi < frontier.length; fi++) {
+            const nid = frontier[fi];
+            const uid = pUid[nid];
+            const mLo = pLo[nid], mHi = pHi[nid];
+            const prevD = pDir[nid];
+            const rev = pRev[nid];
+            const ut = pUt[nid];
+            const edges = adj[uid];
+
+            for (let ei = 0; ei < edges.length; ei++) {
+              const e = edges[ei];
+              const nLo = (mLo | e.lo) >>> 0;
+              const nHi = (mHi | e.hi) >>> 0;
+              const clr = popcnt32(nLo) + popcnt32(nHi);
+              const newClr = popcnt32((nLo ^ mLo) >>> 0) + popcnt32((nHi ^ mHi) >>> 0);
+              const nrev = rev + (e.len - newClr);
+              const nut = ut + ((prevD >= 0 && e.dir === OPP_IDX[prevD]) ? 1 : 0);
+
+              if (e.vid === -1) {
+                const cur = bestByDepth[depth];
+                if (!cur || clr > cur.cleared || (clr === cur.cleared && (nut < cur.ut || (nut === cur.ut && nrev < cur.rev)))) {
+                  bestByDepth[depth] = { parentNode: nid, edge: e, effLen: e.len, totalSlides: depth, cleared: clr, cLo: nLo, cHi: nHi, rev: nrev, ut: nut };
+                }
+                continue;
+              }
+              if (vis.addIfAbsent(nLo, nHi, e.vid)) {
+                if (nodeCnt >= MAX_NODES) break;
+                const cid = nodeCnt++;
+                pParent[cid] = nid;
+                pUid[cid] = e.vid;
+                pDir[cid] = e.dir;
+                pRev[cid] = nrev;
+                pUt[cid] = nut;
+                pLo[cid] = nLo;
+                pHi[cid] = nHi;
+                nextFront.push(cid);
+              }
+            }
+            if (nodeCnt >= MAX_NODES) break;
+          }
+          if (nextFront.length === 0) break;
+          if (nextFront.length > 30000) {
+            nextFront.sort((a, b) => {
+              const ca = popcnt32(pLo[a]) + popcnt32(pHi[a]);
+              const cb = popcnt32(pLo[b]) + popcnt32(pHi[b]);
+              if (cb !== ca) return cb - ca;
+              return pRev[a] - pRev[b];
+            });
+            nextFront.length = 30000;
+          }
+          frontier = nextFront;
+        }
+
+        // Strict Pareto frontier: only keep depth if cleared strictly increases
+        const pareto = [];
+        let maxClrSoFar = 0;
+        for (let d = 1; d <= MAX_STAGE_DEPTH; d++) {
+          const item = bestByDepth[d];
+          if (item && item.cleared > maxClrSoFar) {
+            maxClrSoFar = item.cleared;
+            pareto.push(item);
+          }
+        }
+        if (pareto.length === 0) {
+          return { error: "未能找到通向传送阵的可行阶段路线。" };
+        }
+
+        const options = pareto.map(item => {
+          const revEdges = [];
+          let cur = item.parentNode;
+          revEdges.push({ uid: pUid[cur], edge: item.edge, effLen: item.effLen });
+          while (pParent[cur] !== -1) {
+            const par = pParent[cur];
+            const parUid = pUid[par];
+            const d = pDir[cur];
+            const u = pUid[cur];
+            const edge = g.adj[parUid].find(x => x.dir === d && x.vid === u);
+            revEdges.push({ uid: parUid, edge, effLen: edge.len });
+            cur = par;
+          }
+          revEdges.reverse();
+          const segments = revEdges.map((it, i) => ({
+            step: i + 1,
+            dir: DIRS[it.edge.dir],
+            from: g.stops[it.uid],
+            to: it.edge.path[it.effLen - 1],
+            path: it.edge.path.slice(0, it.effLen)
+          }));
+          const totalSteps = segments.reduce((s, x) => s + x.path.length, 0);
+          const eff = +(item.cleared / segments.length).toFixed(2);
+          const mc = evaluateOptionRollouts64(g, segments.length, item.cLo, item.cHi, 240);
+          return {
+            tag: "📌 均衡方案",
+            segments,
+            totalSlides: segments.length,
+            totalSteps,
+            revisits: Math.max(0, totalSteps - item.cleared),
+            uturns: item.ut,
+            cleared: item.cleared,
+            totalSnow: targetCount,
+            efficiency: eff,
+            expectedTotal: mc.expectedTotal,
+            rolloutStats: mc,
+            portalEndgame: { type: "staged", portal: item.edge.portalPos },
+            isExact: true,
+            isStaged: true
+          };
+        });
+
+        // Select lowest expectedTotal (tie-break by fewer slides, then higher cleared)
+        const orderByExp = options.map((_, i) => i).sort((ia, ib) => {
+          const a = options[ia], b = options[ib];
+          if (a.expectedTotal !== b.expectedTotal) return a.expectedTotal - b.expectedTotal;
+          if (a.totalSlides !== b.totalSlides) return a.totalSlides - b.totalSlides;
+          return b.cleared - a.cleared;
+        });
+        const bestExpIdx = orderByExp[0];
+        const secondExpIdx = orderByExp.length > 1 ? orderByExp[1] : bestExpIdx;
+        const maxClrIdx = options.length - 1;
+
+        const minEffAccept = Math.ceil(maxClrSoFar * 0.3);
+        let bestEffIdx = bestExpIdx;
+        let bestEffVal = -1;
+        for (let i = 0; i < options.length; i++) {
+          if (options[i].cleared >= minEffAccept) {
+            if (options[i].efficiency > bestEffVal || (options[i].efficiency === bestEffVal && options[i].cleared > options[bestEffIdx].cleared)) {
+              bestEffVal = options[i].efficiency;
+              bestEffIdx = i;
+            }
+          }
+        }
+
+        if (bestEffIdx !== bestExpIdx && bestEffIdx !== maxClrIdx) {
+          options[bestEffIdx].tag = "⚡ 单步最高效";
+        }
+        if (secondExpIdx !== bestExpIdx && secondExpIdx !== maxClrIdx && secondExpIdx !== bestEffIdx) {
+          options[secondExpIdx].tag = "✨ 次优备选";
+        }
+        if (bestExpIdx === maxClrIdx) {
+          options[bestExpIdx].tag = "🏆 期望 & 清雪双优";
+        } else {
+          options[bestExpIdx].tag = "🏆 期望最优 (推荐)";
+          options[maxClrIdx].tag = "🧹 清雪最多";
+        }
+
+        // Curate to at most 4 distinct representative options, sorted by totalSlides ascending
+        let displayOptions = options;
+        let selIdx = bestExpIdx;
+        if (options.length > 4) {
+          const pickedSet = new Set([bestExpIdx, secondExpIdx, bestEffIdx, maxClrIdx]);
+          const pickedIndices = Array.from(pickedSet).sort((a, b) => a - b);
+          displayOptions = pickedIndices.map(i => options[i]);
+          selIdx = pickedIndices.indexOf(bestExpIdx);
+        }
+
+        const sel = displayOptions[selIdx];
+        return {
+          ...sel,
+          isStaged: true,
+          maxReachableInStage: maxClrSoFar,
+          options: displayOptions,
+          selectedIndex: selIdx
+        };
+      }
+
+      function solveExactEndgameMdp(g) {
+        const n = g.nSnow;
+        if (n <= 0 || n > 10) return null;
+        const { allNonPortal, allAdj, snowList, snowToAllId, stops } = g;
+        const numU = allNonPortal.length;
+        const numM = 1 << n;
+        const startAllUid = allNonPortal.indexOf(stops[0]);
+        if (startAllUid < 0) return null;
+
+        const V = Array.from({ length: numM }, () => new Float64Array(numU).fill(1e9));
+        const pol = Array.from({ length: numM }, () => new Array(numU).fill(null));
+        V[0].fill(0.0);
+
+        const masks = [];
+        for (let m = 1; m < numM; m++) masks.push(m);
+        masks.sort((a, b) => popcnt32(a) - popcnt32(b));
+
+        // Reverse zero-clear edges for Bellman-Ford / Dijkstra relaxation inside fixed mask M
+        for (const M of masks) {
+          const vm = V[M];
+          const pm = pol[M];
+          for (let u = 0; u < numU; u++) {
+            let bestC = 1e9;
+            let bestE = null;
+            for (const e of allAdj[u]) {
+              const cm = e.lo & (numM - 1);
+              const nM = M & (~cm);
+              if (e.vid === -1) {
+                let c = 1.0;
+                if (nM !== 0) {
+                  let sumV = 0, cnt = 0;
+                  for (let i = 0; i < n; i++) {
+                    if (nM & (1 << i)) {
+                      sumV += V[nM ^ (1 << i)][snowToAllId[i]];
+                      cnt++;
+                    }
+                  }
+                  c += sumV / cnt;
+                }
+                if (c < bestC) { bestC = c; bestE = e; }
+              } else if (nM !== M) {
+                const c = 1.0 + V[nM][e.vid];
+                if (c < bestC) { bestC = c; bestE = e; }
+              }
+            }
+            if (bestC < 1e9) { vm[u] = bestC; pm[u] = bestE; }
+          }
+          // Relax zero-clear non-portal transitions (at most numU rounds; typically 2-4 rounds)
+          let changed = true;
+          for (let iter = 0; iter < numU && changed; iter++) {
+            changed = false;
+            for (let u = 0; u < numU; u++) {
+              for (const e of allAdj[u]) {
+                if (e.vid === -1) continue;
+                const cm = e.lo & (numM - 1);
+                if ((M & cm) !== 0) continue;
+                const c = 1.0 + vm[e.vid];
+                if (c < vm[u] - 1e-9) {
+                  vm[u] = c;
+                  pm[u] = e;
+                  changed = true;
+                }
+              }
+            }
+          }
+        }
+
+        const M_all = numM - 1;
+        if (!pol[M_all][startAllUid] || V[M_all][startAllUid] >= 1e8) return null;
+
+        // Compute exact best-case and worst-case bounds of the optimal policy pol
+        const bCache = new Map();
+        const wCache = new Map();
+        function evalBounds(M, u, depthGuard = 0) {
+          if (M === 0) return [0, 0];
+          if (depthGuard > 40) return [0, 40];
+          const k = M * numU + u;
+          if (bCache.has(k)) return [bCache.get(k), wCache.get(k)];
+          const e = pol[M][u];
+          if (!e) return [99, 99];
+          const cm = e.lo & (numM - 1);
+          const nM = M & (~cm);
+          let b = 99, w = 0;
+          if (e.vid === -1) {
+            if (nM === 0) { b = 1; w = 1; }
+            else {
+              for (let i = 0; i < n; i++) {
+                if (nM & (1 << i)) {
+                  const [sb, sw] = evalBounds(nM ^ (1 << i), snowToAllId[i], 0);
+                  if (1 + sb < b) b = 1 + sb;
+                  if (1 + sw > w) w = 1 + sw;
+                }
+              }
+            }
+          } else {
+            const [sb, sw] = evalBounds(nM, e.vid, nM === M ? depthGuard + 1 : 0);
+            b = 1 + sb; w = 1 + sw;
+          }
+          bCache.set(k, b); wCache.set(k, w);
+          return [b, w];
+        }
+        const [bestBnd, worstBnd] = evalBounds(M_all, startAllUid, 0);
+
+        // Trace deterministic prefix from (M_all, startAllUid) until win or first portal
+        const segments = [];
+        let curU = startAllUid;
+        let curM = M_all;
+        let ut = 0;
+        let prevD = -1;
+        let portalPos = null;
+        let totalSteps = 0;
+        let guard = 0;
+
+        while (curM !== 0 && guard++ < 40) {
+          const e = pol[curM][curU];
+          if (!e) break;
+          if (prevD >= 0 && e.dir === OPP_IDX[prevD]) ut++;
+          prevD = e.dir;
+          const cm = e.lo & (numM - 1);
+          const nM = curM & (~cm);
+          let effPath = e.path;
+          if (nM === 0) {
+            // Trim path to last newly cleared tile
+            let got = 0;
+            effPath = [];
+            for (const pk of e.path) {
+              effPath.push(pk);
+              const si = snowList.indexOf(pk);
+              if (si >= 0 && (curM & (1 << si))) {
+                got |= (1 << si);
+                if ((got & curM) === curM) break;
+              }
+            }
+          }
+          segments.push({
+            step: segments.length + 1,
+            dir: DIRS[e.dir],
+            from: allNonPortal[curU],
+            to: effPath[effPath.length - 1],
+            path: effPath
+          });
+          totalSteps += effPath.length;
+          curM = nM;
+          if (e.vid === -1) {
+            portalPos = e.portalPos;
+            break;
+          }
+          curU = e.vid;
+        }
+
+        const expTotal = +V[M_all][startAllUid].toFixed(2);
+        const remCnt = popcnt32(curM);
+        const clearedSoFar = n - remCnt;
+
+        if (curM === 0) {
+          return {
+            tag: "🧠 精确 MDP 最优",
+            solverType: "exact_mdp",
+            segments,
+            totalSlides: segments.length,
+            totalSteps,
+            revisits: Math.max(0, totalSteps - n),
+            uturns: ut,
+            cleared: n,
+            totalSnow: n,
+            expectedTotal: expTotal,
+            exactBounds: { best: bestBnd, worst: worstBnd },
+            portalEndgame: null,
+            isExact: true,
+            isStaged: false
+          };
+        }
+
+        if (remCnt === 1 && portalPos) {
+          const i0 = findUnsetIndices(curM, 0, 0, 0)[0];
+          return {
+            tag: "🧠 精确 MDP 最优",
+            solverType: "exact_mdp",
+            segments,
+            totalSlides: segments.length,
+            totalSteps: totalSteps + 1,
+            revisits: Math.max(0, totalSteps + 1 - n),
+            uturns: ut,
+            cleared: n,
+            totalSnow: n,
+            expectedTotal: expTotal,
+            exactBounds: { best: bestBnd, worst: worstBnd },
+            portalEndgame: { type: "rem1", portal: portalPos, land: snowList[i0] },
+            isExact: true,
+            isStaged: false
+          };
+        }
+
+        // Chained portal endgame (remCnt >= 2)
+        return {
+          tag: "🧠 精确 MDP 最优 (推荐)",
+          solverType: "exact_mdp",
+          segments,
+          totalSlides: segments.length,
+          totalSteps,
+          revisits: Math.max(0, totalSteps - clearedSoFar),
+          uturns: ut,
+          cleared: clearedSoFar,
+          totalSnow: n,
+          efficiency: +(clearedSoFar / segments.length).toFixed(2),
+          expectedTotal: expTotal,
+          exactBounds: { best: bestBnd, worst: worstBnd },
+          portalEndgame: { type: "staged", portal: portalPos, isExactMdp: true, remainingAfterPortal: remCnt },
+          isExact: true,
+          isStaged: true
+        };
+      }
+
+      self.onmessage = (ev) => {
+        const { cellsArr, mode, usePortalEndgame } = ev.data;
+        const t0 = performance.now();
+        const g = buildGraph(cellsArr);
+        if (g.error) {
+          self.postMessage({ type: "done", error: g.error });
+          return;
+        }
+        let res;
+        if (g.nSnow <= 64) {
+          const canSingle = usePortalEndgame ? g.canFullWithPortal : g.canFullNoPortal;
+          const mdpRes = (usePortalEndgame && g.nSnow <= 10) ? solveExactEndgameMdp(g) : null;
+          let singleRes = null;
+          if (canSingle) {
+            singleRes = mode === "min_revisits"
+              ? solveMinRevisits64(g, !!usePortalEndgame)
+              : solveMinSlides64(g, !!usePortalEndgame);
+            if (singleRes && singleRes.error) singleRes = null;
+          }
+          if (mdpRes && mdpRes.isStaged) {
+            if (!singleRes || mdpRes.expectedTotal < singleRes.totalSlides - 1e-6) {
+              const opts = [mdpRes];
+              if (singleRes) {
+                singleRes.tag = "🛡️ 零随机单段方案";
+                singleRes.solverType = "single_run";
+                singleRes.expectedTotal = singleRes.totalSlides;
+                opts.push(singleRes);
+              }
+              res = {
+                ...mdpRes,
+                isMultiOption: opts.length > 1,
+                options: opts,
+                selectedIndex: 0
+              };
+            } else {
+              res = singleRes;
+            }
+          } else if (singleRes) {
+            res = singleRes;
+          } else if (mdpRes) {
+            res = mdpRes;
+          } else {
+            res = solveStagedPortal64(g);
+          }
+        } else {
+          res = solveBigIntBeam(g, mode);
+        }
+        res.elapsedMs = Math.round(performance.now() - t0);
+        self.postMessage({ type: "done", result: res });
+      };
+    `;
+
+    // ============================================================
+    // 4. Generic Overlap Disambiguation & 2x Supersampled Renderer
+    // ============================================================
+    const GRAD_STOPS = [
+      [0.00, [0, 184, 107]],
+      [0.25, [0, 136, 255]],
+      [0.50, [138, 43, 226]],
+      [0.75, [255, 107, 0]],
+      [1.00, [229, 25, 55]]
+    ];
+
+    function gradColor(t) {
+      t = Math.max(0, Math.min(1, t));
+      for (let i = 0; i < GRAD_STOPS.length - 1; i++) {
+        const [t0, c0] = GRAD_STOPS[i];
+        const [t1, c1] = GRAD_STOPS[i + 1];
+        if (t >= t0 && t <= t1) {
+          const u = (t - t0) / (t1 - t0);
+          return [
+            Math.round(c0[0] * (1 - u) + c1[0] * u),
+            Math.round(c0[1] * (1 - u) + c1[1] * u),
+            Math.round(c0[2] * (1 - u) + c1[2] * u)
+          ];
+        }
+      }
+      return GRAD_STOPS[GRAD_STOPS.length - 1][1];
+    }
+
+    function rgbCss(c, a = 1) {
+      return `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+    }
+
+    function lineAxisInfo(c1, r1, c2, r2, dir, geom) {
+      if (dir === "N" || dir === "S") {
+        const t1 = r1 + ((c1 & 1) ? 0.5 : 0);
+        const t2 = r2 + ((c2 & 1) ? 0.5 : 0);
+        return {
+          key: `V:${c1}`,
+          lo: Math.min(t1, t2),
+          hi: Math.max(t1, t2),
+          nx: 1,
+          ny: 0
+        };
+      }
+      if (dir === "NE" || dir === "SW") {
+        // s_cube = -c - (r - ((c - (c&1))>>1)) is invariant
+        const sCube = -c1 - (r1 - ((c1 - (c1 & 1)) >> 1));
+        const [x1, y1] = cellCenter(c1, r1, geom);
+        const [x2, y2] = cellCenter(c2, r2, geom);
+        let dx = x2 - x1, dy = y2 - y1;
+        if (dx < 0) { dx = -dx; dy = -dy; }
+        const L = Math.hypot(dx, dy) || 1;
+        return {
+          key: `D1:${sCube}`,
+          lo: Math.min(c1, c2),
+          hi: Math.max(c1, c2),
+          nx: -dy / L,
+          ny: dx / L
+        };
+      }
+      // SE / NW: r_cube = r - ((c - (c&1))>>1) is invariant
+      const rCube = r1 - ((c1 - (c1 & 1)) >> 1);
+      const [x1, y1] = cellCenter(c1, r1, geom);
+      const [x2, y2] = cellCenter(c2, r2, geom);
+      let dx = x2 - x1, dy = y2 - y1;
+      if (dx < 0) { dx = -dx; dy = -dy; }
+      const L = Math.hypot(dx, dy) || 1;
+      return {
+        key: `D2:${rCube}`,
+        lo: Math.min(c1, c2),
+        hi: Math.max(c1, c2),
+        nx: -dy / L,
+        ny: dx / L
+      };
+    }
+
+    function computeDisambiguatedPoints(segments, geom, scale) {
+      const infos = segments.map((seg, idx) => {
+        const [c1, r1] = seg.from.split(",").map(Number);
+        const [c2, r2] = seg.to.split(",").map(Number);
+        const p1 = cellCenter(c1, r1, geom);
+        const p2 = cellCenter(c2, r2, geom);
+        const ax = lineAxisInfo(c1, r1, c2, r2, seg.dir, geom);
+        return { idx, p1: [p1[0] * scale, p1[1] * scale], p2: [p2[0] * scale, p2[1] * scale], ax, plen: seg.path.length };
+      });
+
+      // Group by collinear key and find connected overlap components
+      const byKey = new Map();
+      for (const info of infos) {
+        if (!byKey.has(info.ax.key)) byKey.set(info.ax.key, []);
+        byKey.get(info.ax.key).push(info);
+      }
+
+      const sep = Math.max(6, Math.min(10, geom.dx * 0.1)) * scale;
+      for (const group of byKey.values()) {
+        if (group.length < 2) continue;
+        group.sort((a, b) => a.ax.lo - b.ax.lo || a.idx - b.idx);
+        // Connected components by interval overlap (strictly > 0 overlap length)
+        const clusters = [];
+        let curCluster = [group[0]];
+        let curMax = group[0].ax.hi;
+        for (let i = 1; i < group.length; i++) {
+          if (group[i].ax.lo < curMax - 1e-6) {
+            curCluster.push(group[i]);
+            if (group[i].ax.hi > curMax) curMax = group[i].ax.hi;
+          } else {
+            clusters.push(curCluster);
+            curCluster = [group[i]];
+            curMax = group[i].ax.hi;
+          }
+        }
+        clusters.push(curCluster);
+
+        for (const cl of clusters) {
+          if (cl.length < 2) continue;
+          cl.sort((a, b) => a.idx - b.idx);
+          const k = cl.length;
+          for (let rank = 0; rank < k; rank++) {
+            const off = (rank - (k - 1) / 2) * sep;
+            const it = cl[rank];
+            it.p1 = [it.p1[0] + it.ax.nx * off, it.p1[1] + it.ax.ny * off];
+            it.p2 = [it.p2[0] + it.ax.nx * off, it.p2[1] + it.ax.ny * off];
+          }
+        }
+      }
+      return infos;
+    }
+
+    function drawArrowHead(ctx, p1, p2, frac, size, fillCss, outlineCss, outlineW) {
+      const vx = p2[0] - p1[0], vy = p2[1] - p1[1];
+      const L = Math.hypot(vx, vy);
+      if (L < 1e-3) return null;
+      const ux = vx / L, uy = vy / L;
+      const nx = -uy, ny = ux;
+      const cx = p1[0] + vx * frac, cy = p1[1] + vy * frac;
+      const tip = [cx + ux * size * 0.65, cy + uy * size * 0.65];
+      const left = [cx - ux * size * 0.55 + nx * size * 0.55, cy - uy * size * 0.55 + ny * size * 0.55];
+      const right = [cx - ux * size * 0.55 - nx * size * 0.55, cy - uy * size * 0.55 - ny * size * 0.55];
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(tip[0], tip[1]);
+      ctx.lineTo(left[0], left[1]);
+      ctx.lineTo(right[0], right[1]);
+      ctx.closePath();
+      ctx.lineJoin = "round";
+      ctx.lineWidth = outlineW * 2;
+      ctx.strokeStyle = outlineCss;
+      ctx.stroke();
+      ctx.fillStyle = fillCss;
+      ctx.fill();
+      ctx.restore();
+      return [cx, cy];
+    }
+
+    function distPointToSeg(px, py, x1, y1, x2, y2) {
+      const vx = x2 - x1, vy = y2 - y1;
+      const L2 = vx * vx + vy * vy;
+      if (L2 < 1e-6) return Math.hypot(px - x1, py - y1);
+      let t = ((px - x1) * vx + (py - y1) * vy) / L2;
+      if (t < 0) t = 0; else if (t > 1) t = 1;
+      return Math.hypot(px - (x1 + t * vx), py - (y1 + t * vy));
+    }
+
+    function drawHexPath(ctx, cx, cy, rx, ry) {
+      ctx.beginPath();
+      for (let i = 0; i < 6; i++) {
+        const ang = (Math.PI / 3) * i;
+        const px = cx + rx * Math.cos(ang), py = cy + ry * Math.sin(ang);
+        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+    }
+
+    function drawVirtualIceTint(ctx, geom, initialCells, curCells, scale) {
+      if (!geom || !initialCells || !curCells || initialCells.size === 0) return;
+      const rx = geom.dx * 0.65 * scale, ry = geom.dy * 0.48 * scale;
+      ctx.save();
+      ctx.fillStyle = "rgba(38, 168, 248, 0.46)";
+      ctx.strokeStyle = "rgba(14, 116, 194, 0.55)";
+      ctx.lineWidth = 1.6 * scale;
+      for (const [k, t] of curCells.entries()) {
+        if (t !== "ICE") continue;
+        const orig = initialCells.get(k);
+        if (orig && orig !== "ICE") {
+          const [c, r] = k.split(",").map(Number);
+          const [cx, cy] = cellCenter(c, r, geom);
+          drawHexPath(ctx, cx * scale, cy * scale, rx, ry);
+          ctx.fill();
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+
+    function renderRouteToCanvas(img, geom, result, mode, initialCells, curCells, spentSlides = 0) {
+      const W = img.naturalWidth || img.width;
+      const H = img.naturalHeight || img.height;
+      const S = 2; // 2x supersampling
+      const hi = document.createElement("canvas");
+      hi.width = W * S;
+      hi.height = H * S;
+      const ctx = hi.getContext("2d");
+      ctx.drawImage(img, 0, 0, W * S, H * S);
+      drawVirtualIceTint(ctx, geom, initialCells, curCells, S);
+
+      const segPts = computeDisambiguatedPoints(result.segments, geom, S);
+      const n = segPts.length;
+      const connectors = [];
+      for (let i = 0; i < n - 1; i++) {
+        const a = segPts[i].p2, b = segPts[i + 1].p1;
+        if (Math.hypot(a[0] - b[0], a[1] - b[1]) > 1.0) {
+          connectors.push({ idx: i, p1: a, p2: b });
+        }
+      }
+
+      const casingW = Math.max(8, geom.dx * 0.115) * S;
+      const lineW = Math.max(4, geom.dx * 0.058) * S;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+
+      // 1) White outer casing
+      ctx.strokeStyle = "rgba(255,255,255,0.92)";
+      ctx.lineWidth = casingW;
+      for (const sp of segPts) {
+        ctx.beginPath();
+        ctx.moveTo(sp.p1[0], sp.p1[1]);
+        ctx.lineTo(sp.p2[0], sp.p2[1]);
+        ctx.stroke();
+      }
+      for (const cn of connectors) {
+        ctx.beginPath();
+        ctx.moveTo(cn.p1[0], cn.p1[1]);
+        ctx.lineTo(cn.p2[0], cn.p2[1]);
+        ctx.stroke();
+      }
+
+      // 2) Gradient lines
+      ctx.lineWidth = lineW;
+      for (let i = 0; i < n; i++) {
+        const sp = segPts[i];
+        const col = gradColor(n > 1 ? i / (n - 1) : 0);
+        ctx.strokeStyle = rgbCss(col, 1);
+        ctx.beginPath();
+        ctx.moveTo(sp.p1[0], sp.p1[1]);
+        ctx.lineTo(sp.p2[0], sp.p2[1]);
+        ctx.stroke();
+      }
+      for (const cn of connectors) {
+        const col = gradColor(n > 1 ? (cn.idx + 0.5) / (n - 1) : 0);
+        ctx.strokeStyle = rgbCss(col, 1);
+        ctx.beginPath();
+        ctx.moveTo(cn.p1[0], cn.p1[1]);
+        ctx.lineTo(cn.p2[0], cn.p2[1]);
+        ctx.stroke();
+      }
+
+      // 3) Arrowheads
+      const arrowSize = Math.max(8, geom.dx * 0.12) * S;
+      const arrowCenters = [];
+      for (let i = 0; i < n; i++) {
+        const sp = segPts[i];
+        const col = gradColor(n > 1 ? i / (n - 1) : 0);
+        const fracs = sp.plen === 1 ? [0.58] : sp.plen === 2 ? [0.52] : sp.plen === 3 ? [0.35, 0.72] : [0.25, 0.52, 0.78];
+        for (const f of fracs) {
+          const ac = drawArrowHead(ctx, sp.p1, sp.p2, f, arrowSize, rgbCss(col, 1), "rgba(255,255,255,0.96)", 1.6 * S);
+          if (ac) arrowCenters.push(ac);
+        }
+      }
+
+      // 4) Start & End (or Portal Endgame) markers
+      const [sc, sr_] = result.segments[0].from.split(",").map(Number);
+      const [ec, er_] = result.segments[n - 1].to.split(",").map(Number);
+      const sXY = cellCenter(sc, sr_, geom).map(v => v * S);
+      const eXY = cellCenter(ec, er_, geom).map(v => v * S);
+      const tagR = Math.max(10, geom.dx * 0.14) * S;
+      const fontTag = `700 ${Math.round(tagR * 1.0)}px "Microsoft YaHei","PingFang SC",sans-serif`;
+
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+
+      ctx.beginPath();
+      ctx.arc(sXY[0], sXY[1], tagR, 0, Math.PI * 2);
+      ctx.fillStyle = "#00b86b";
+      ctx.fill();
+      ctx.lineWidth = 2.6 * S;
+      ctx.strokeStyle = "#fff";
+      ctx.stroke();
+      ctx.fillStyle = "#fff";
+      ctx.font = fontTag;
+      ctx.fillText("起", sXY[0], sXY[1] + 0.5 * S);
+
+      const pe = result.portalEndgame;
+      const extraPlaced = [];
+      if (!pe) {
+        ctx.beginPath();
+        ctx.arc(eXY[0], eXY[1], tagR * 1.12, 0, Math.PI * 2);
+        ctx.fillStyle = "#e51937";
+        ctx.fill();
+        ctx.lineWidth = 2.8 * S;
+        ctx.strokeStyle = "#ffe150";
+        ctx.stroke();
+        ctx.fillStyle = "#fff";
+        ctx.fillText("终", eXY[0], eXY[1] + 0.5 * S);
+        extraPlaced.push([eXY[0], eXY[1], tagR * 1.5]);
+      } else {
+        // Helper to draw dashed curved teleport arc
+        const drawTeleportArc = (pFrom, pTo, bowSign, colHex) => {
+          const vx = pTo[0] - pFrom[0], vy = pTo[1] - pFrom[1];
+          const L = Math.hypot(vx, vy) || 1;
+          const nx = -vy / L, ny = vx / L;
+          const bow = Math.min(48 * S, L * 0.16) * bowSign;
+          const cx = (pFrom[0] + pTo[0]) * 0.5 + nx * bow;
+          const cy = (pFrom[1] + pTo[1]) * 0.5 + ny * bow;
+          ctx.save();
+          ctx.setLineDash([8 * S, 6 * S]);
+          ctx.strokeStyle = "rgba(255,255,255,0.85)";
+          ctx.lineWidth = 6 * S;
+          ctx.beginPath();
+          ctx.moveTo(pFrom[0], pFrom[1]);
+          ctx.quadraticCurveTo(cx, cy, pTo[0], pTo[1]);
+          ctx.stroke();
+          ctx.strokeStyle = colHex;
+          ctx.lineWidth = 3.2 * S;
+          ctx.beginPath();
+          ctx.moveTo(pFrom[0], pFrom[1]);
+          ctx.quadraticCurveTo(cx, cy, pTo[0], pTo[1]);
+          ctx.stroke();
+          ctx.restore();
+          // Arrowhead near 78% along curve
+          const t = 0.78;
+          const qx = (1 - t) * (1 - t) * pFrom[0] + 2 * (1 - t) * t * cx + t * t * pTo[0];
+          const qy = (1 - t) * (1 - t) * pFrom[1] + 2 * (1 - t) * t * cy + t * t * pTo[1];
+          const tx = 2 * (1 - t) * (cx - pFrom[0]) + 2 * t * (pTo[0] - cx);
+          const ty = 2 * (1 - t) * (cy - pFrom[1]) + 2 * t * (pTo[1] - cy);
+          drawArrowHead(ctx, [qx - tx * 0.1, qy - ty * 0.1], [qx + tx * 0.1, qy + ty * 0.1], 0.5, arrowSize * 0.95, colHex, "rgba(255,255,255,0.95)", 1.5 * S);
+        };
+
+        if (pe.type === "rem1") {
+          const [lc, lr] = pe.land.split(",").map(Number);
+          const lXY = cellCenter(lc, lr, geom).map(v => v * S);
+          drawTeleportArc(eXY, lXY, 1, "#d946ef");
+          ctx.beginPath();
+          ctx.arc(lXY[0], lXY[1], tagR * 1.12, 0, Math.PI * 2);
+          ctx.fillStyle = "#e51937";
+          ctx.fill();
+          ctx.lineWidth = 2.8 * S;
+          ctx.strokeStyle = "#ffe150";
+          ctx.stroke();
+          ctx.fillStyle = "#fff";
+          ctx.font = fontTag;
+          ctx.fillText("终", lXY[0], lXY[1] + 0.5 * S);
+          extraPlaced.push([lXY[0], lXY[1], tagR * 1.5]);
+        } else if (pe.type === "rem2") {
+          const branchColors = ["#f59e0b", "#e51937"];
+          pe.branches.forEach((b, bi) => {
+            const [lc, lr] = b.land.split(",").map(Number);
+            const [tc, tr] = b.to.split(",").map(Number);
+            const lXY = cellCenter(lc, lr, geom).map(v => v * S);
+            const tXY = cellCenter(tc, tr, geom).map(v => v * S);
+            drawTeleportArc(eXY, lXY, bi === 0 ? 1 : -1, "#d946ef");
+
+            // Finishing 1-step slide arrow (with slight perpendicular offset so A/B never collide)
+            const vx = tXY[0] - lXY[0], vy = tXY[1] - lXY[1];
+            const L = Math.hypot(vx, vy) || 1;
+            const nx = -vy / L, ny = vx / L;
+            const off = (bi === 0 ? 5.5 : -5.5) * S;
+            const p1b = [lXY[0] + nx * off, lXY[1] + ny * off];
+            const p2b = [tXY[0] + nx * off, tXY[1] + ny * off];
+            ctx.save();
+            ctx.lineCap = "round";
+            ctx.strokeStyle = "rgba(255,255,255,0.92)";
+            ctx.lineWidth = casingW * 0.9;
+            ctx.beginPath(); ctx.moveTo(p1b[0], p1b[1]); ctx.lineTo(p2b[0], p2b[1]); ctx.stroke();
+            ctx.strokeStyle = branchColors[bi];
+            ctx.lineWidth = lineW * 0.95;
+            ctx.beginPath(); ctx.moveTo(p1b[0], p1b[1]); ctx.lineTo(p2b[0], p2b[1]); ctx.stroke();
+            ctx.restore();
+            drawArrowHead(ctx, p1b, p2b, 0.56, arrowSize * 0.95, branchColors[bi], "rgba(255,255,255,0.95)", 1.5 * S);
+
+            // Landing badge A / B
+            ctx.beginPath();
+            ctx.arc(lXY[0], lXY[1], tagR * 1.05, 0, Math.PI * 2);
+            ctx.fillStyle = branchColors[bi];
+            ctx.fill();
+            ctx.lineWidth = 2.6 * S;
+            ctx.strokeStyle = "#fff";
+            ctx.stroke();
+            ctx.fillStyle = "#fff";
+            ctx.font = fontTag;
+            ctx.fillText(b.label, lXY[0], lXY[1] + 0.5 * S);
+            extraPlaced.push([lXY[0], lXY[1], tagR * 1.4]);
+          });
+        }
+
+        // Portal entry badge 传
+        ctx.beginPath();
+        ctx.arc(eXY[0], eXY[1], tagR * 1.08, 0, Math.PI * 2);
+        ctx.fillStyle = "#c026d3";
+        ctx.fill();
+        ctx.lineWidth = 2.8 * S;
+        ctx.strokeStyle = "#fdf4ff";
+        ctx.stroke();
+        ctx.fillStyle = "#fff";
+        ctx.font = fontTag;
+        ctx.fillText("传", eXY[0], eXY[1] + 0.5 * S);
+        extraPlaced.push([eXY[0], eXY[1], tagR * 1.5]);
+      }
+
+      // 5) Collision-free numbered badges
+      const placed = [
+        [sXY[0], sXY[1], tagR * 1.4],
+        ...extraPlaced
+      ];
+      for (const ac of arrowCenters) placed.push([ac[0], ac[1], arrowSize * 1.15]);
+
+      const badgeR = Math.max(9.5, geom.dx * 0.13) * S;
+      const fontBadge = `700 ${Math.round(badgeR * 1.02)}px "Segoe UI","Microsoft YaHei",sans-serif`;
+      for (let i = 0; i < n; i++) {
+        const sp = segPts[i];
+        const col = gradColor(n > 1 ? i / (n - 1) : 0);
+        const vx = sp.p2[0] - sp.p1[0], vy = sp.p2[1] - sp.p1[1];
+        const L = Math.hypot(vx, vy) || 1;
+        const nx = -vy / L, ny = vx / L;
+
+        const fracCands = sp.plen >= 2 ? [0.28, 0.72, 0.42, 0.62, 0.18, 0.82] : [0.25, 0.78, 0.50];
+        const offCands = [15 * S, -15 * S, 21 * S, -21 * S, 0];
+        let bestPos = [sp.p1[0] + vx * 0.5, sp.p1[1] + vy * 0.5];
+        let bestPen = 1e18;
+
+        for (const f of fracCands) {
+          const bx0 = sp.p1[0] + vx * f, by0 = sp.p1[1] + vy * f;
+          for (const off of offCands) {
+            const bx = bx0 + nx * off, by = by0 + ny * off;
+            if (bx < 24 * S || bx > (W - 24) * S || by < 150 * S || by > (H - 125) * S) continue;
+            let pen = off === 0 ? 40 : 0;
+            for (const [px, py, pr] of placed) {
+              const d = Math.hypot(bx - px, by - py);
+              const minD = badgeR + pr + 2 * S;
+              if (d < minD) pen += (minD - d) ** 2 * 10;
+            }
+            // Avoid sitting on OTHER segments' lines
+            for (let j = 0; j < n; j++) {
+              if (j === i) continue;
+              const dLine = distPointToSeg(bx, by, segPts[j].p1[0], segPts[j].p1[1], segPts[j].p2[0], segPts[j].p2[1]);
+              if (dLine < badgeR + 2 * S) pen += (badgeR + 2 * S - dLine) ** 2 * 6;
+            }
+            if (pen < bestPen) {
+              bestPen = pen;
+              bestPos = [bx, by];
+              if (pen === 0) break;
+            }
+          }
+          if (bestPen === 0) break;
+        }
+        placed.push([bestPos[0], bestPos[1], badgeR]);
+        ctx.beginPath();
+        ctx.arc(bestPos[0], bestPos[1], badgeR, 0, Math.PI * 2);
+        ctx.fillStyle = rgbCss(col, 0.96);
+        ctx.fill();
+        ctx.lineWidth = 2.2 * S;
+        ctx.strokeStyle = "#fff";
+        ctx.stroke();
+        ctx.fillStyle = "#fff";
+        ctx.font = fontBadge;
+        ctx.fillText(String(i + 1), bestPos[0], bestPos[1] + 0.5 * S);
+      }
+
+      // 6) Legend bar at bottom
+      const lx1 = 30 * S, ly1 = (H - 102) * S, lx2 = (W - 30) * S, ly2 = (H - 22) * S;
+      ctx.save();
+      ctx.beginPath();
+      const radL = 14 * S;
+      ctx.moveTo(lx1 + radL, ly1);
+      ctx.arcTo(lx2, ly1, lx2, ly2, radL);
+      ctx.arcTo(lx2, ly2, lx1, ly2, radL);
+      ctx.arcTo(lx1, ly2, lx1, ly1, radL);
+      ctx.arcTo(lx1, ly1, lx2, ly1, radL);
+      ctx.closePath();
+      ctx.fillStyle = "rgba(18, 28, 48, 0.86)";
+      ctx.fill();
+      ctx.lineWidth = 2 * S;
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.72)";
+      ctx.stroke();
+
+      ctx.textAlign = "left";
+      ctx.textBaseline = "top";
+      const modeTitle = result.solverType === "exact_mdp"
+        ? "精确 MDP 最优"
+        : (result.isStaged
+            ? `分段路线 · ${result.tag || "最优收割"}`
+            : ((mode === "min_revisits" ? "最少重复 / 0折返优先" : "最少滑行步数") + (pe ? "+传送" : "")));
+      const exactNote = result.isExact ? "" : " (近似最优)";
+      ctx.font = `700 ${Math.round(16 * S)}px "Microsoft YaHei","PingFang SC",sans-serif`;
+      ctx.fillStyle = "#fff";
+      let headerSummary;
+      if (result.solverType === "exact_mdp" && result.exactBounds) {
+        const expTot = (spentSlides + result.expectedTotal).toFixed(1);
+        const bTot = spentSlides + result.exactBounds.best;
+        const wTot = spentSlides + result.exactBounds.worst;
+        headerSummary = spentSlides > 0
+          ? `${modeTitle}（已走${spentSlides}+本段${result.totalSlides}步 | 精确期望~${expTot}步 [${bTot}~${wTot}]）`
+          : `${modeTitle}（本段${result.totalSlides}步进传送 | 精确期望~${expTot}步 [${bTot}~${wTot}]）`;
+      } else if (result.isStaged) {
+        headerSummary = spentSlides > 0
+          ? `${modeTitle}（已走${spentSlides}+本段${result.totalSlides}步 | 预计总计~${(spentSlides + result.expectedTotal).toFixed(1)}步）`
+          : `${modeTitle}（本段${result.totalSlides}步清${result.cleared}/${result.totalSnow} | 预计整局~${result.expectedTotal.toFixed(1)}步）`;
+      } else {
+        headerSummary = spentSlides > 0
+          ? `${modeTitle}${exactNote}（已走${spentSlides}+本段${result.totalSlides}=总计${spentSlides + result.totalSlides}步 | 清${result.cleared}/${result.totalSnow}）`
+          : `${modeTitle}${exactNote}（共${result.totalSlides}步 | ${result.cleared}/${result.totalSnow}雪格 | 重复${result.revisits}格 | 折返${result.uturns}次）`;
+      }
+      ctx.fillText(headerSummary, lx1 + 16 * S, ly1 + 12 * S);
+
+      const gx1 = lx1 + 16 * S, gy1 = ly1 + 46 * S, gx2 = lx1 + 230 * S, gy2 = ly1 + 58 * S;
+      const gGrad = ctx.createLinearGradient(gx1, 0, gx2, 0);
+      for (const [stop, col] of GRAD_STOPS) gGrad.addColorStop(stop, rgbCss(col, 1));
+      ctx.fillStyle = gGrad;
+      ctx.fillRect(gx1, gy1, gx2 - gx1, gy2 - gy1);
+      ctx.strokeStyle = "rgba(255,255,255,0.7)";
+      ctx.lineWidth = 1 * S;
+      ctx.strokeRect(gx1, gy1, gx2 - gx1, gy2 - gy1);
+
+      ctx.font = `600 ${Math.round(13.5 * S)}px "Microsoft YaHei","PingFang SC",sans-serif`;
+      ctx.fillStyle = "#dce7fa";
+      const subLegend = pe
+        ? (pe.type === "staged"
+            ? `1 → ${n} 顺序   传: 进传送阵   落地后截图 Ctrl+V 继续下一段`
+            : (pe.type === "rem1"
+                ? `1 → ${n} 顺序   虚线: 必传至终点(100%必过)`
+                : `1 → ${n} 顺序   虚线: 传送落点   A/B: 落点后第${result.totalSlides}步必杀`))
+        : `1 → ${result.totalSlides} 顺序   起: 起点   终: 终点(第${result.totalSlides}步停)`;
+      ctx.fillText(subLegend, gx2 + 12 * S, ly1 + 43 * S);
+      ctx.restore();
+
+      // Downsample cleanly to W x H
+      const out = document.createElement("canvas");
+      out.width = W;
+      out.height = H;
+      const octx = out.getContext("2d");
+      octx.imageSmoothingEnabled = true;
+      octx.imageSmoothingQuality = "high";
+      octx.drawImage(hi, 0, 0, W, H);
+      return out;
+    }
+
+    // ============================================================
+    // 5. App State & UI Wiring
+    // ============================================================
+    const state = {
+      img: null,
+      imgData: null,
+      lum: null,
+      W: 0,
+      H: 0,
+      geom: null,
+      autoGeom: null,
+      cells: new Map(),
+      initialCells: new Map(),
+      hoverKey: null,
+      session: {
+        levelSig: null,
+        spentSlides: 0,
+        history: [],
+        pickingLanding: false,
+        pendingTeleport: null
+      },
+      mode: "min_slides",
+      usePortalEndgame: true,
+      brush: "SNOW",
+      showGrid: false,
+      result: null,
+      renderedCanvas: null,
+      worker: null
+    };
+
+    const $ = id => document.getElementById(id);
+    const mainCanvas = $("mainCanvas");
+    const mctx = mainCanvas.getContext("2d");
+
+    function updateCountsUI() {
+      const cnt = { SNOW: 0, ICE: 0, ROCK: 0, PORTAL: 0, START: 0 };
+      for (const v of state.cells.values()) if (cnt[v] !== undefined) cnt[v]++;
+      $("cntSnow").textContent = cnt.SNOW;
+      $("cntIce").textContent = cnt.ICE;
+      $("cntRock").textContent = cnt.ROCK;
+      $("cntPortal").textContent = cnt.PORTAL;
+      $("cntStart").textContent = cnt.START;
+      $("cntTotal").textContent = state.cells.size;
+      $("detectBadge").textContent = cnt.START === 1 ? `已识别 ${state.cells.size} 格` : "请设置 1 个起点";
+    }
+
+    function syncSlidersFromGeom() {
+      if (!state.geom) return;
+      $("slX0").value = state.geom.x0; $("valX0").textContent = state.geom.x0.toFixed(1);
+      $("slY0").value = state.geom.y0; $("valY0").textContent = state.geom.y0.toFixed(1);
+      $("slDx").value = state.geom.dx; $("valDx").textContent = state.geom.dx.toFixed(1);
+      $("slDy").value = state.geom.dy; $("valDy").textContent = state.geom.dy.toFixed(1);
+    }
+
+    function drawDisplayCanvas() {
+      if (!state.img) return;
+      mainCanvas.width = state.W;
+      mainCanvas.height = state.H;
+      if (state.renderedCanvas && !state.session.pickingLanding) {
+        mctx.drawImage(state.renderedCanvas, 0, 0);
+      } else {
+        mctx.drawImage(state.img, 0, 0);
+        drawVirtualIceTint(mctx, state.geom, state.initialCells, state.cells, 1);
+      }
+
+      if (state.session.pickingLanding && state.geom && state.session.pendingTeleport) {
+        const rx = state.geom.dx * 0.65, ry = state.geom.dy * 0.48;
+        const { nextCells, portalKey } = state.session.pendingTeleport;
+        mctx.save();
+        for (const [k, t] of nextCells.entries()) {
+          if (t === "SNOW") {
+            const [c, r] = k.split(",").map(Number);
+            const [cx, cy] = cellCenter(c, r, state.geom);
+            drawHexPath(mctx, cx, cy, rx, ry);
+            const isHover = state.hoverKey === k;
+            mctx.fillStyle = isHover ? "rgba(217, 70, 239, 0.45)" : "rgba(250, 204, 21, 0.16)";
+            mctx.fill();
+            mctx.lineWidth = isHover ? 4 : 2.5;
+            mctx.strokeStyle = isHover ? "#f0abfc" : "#fbbf24";
+            mctx.stroke();
+          }
+        }
+        if (portalKey) {
+          const [pc, pr] = portalKey.split(",").map(Number);
+          const [px, py] = cellCenter(pc, pr, state.geom);
+          mctx.beginPath();
+          mctx.arc(px, py, state.geom.dx * 0.16, 0, Math.PI * 2);
+          mctx.fillStyle = "#c026d3";
+          mctx.fill();
+          mctx.lineWidth = 2.5;
+          mctx.strokeStyle = "#fff";
+          mctx.stroke();
+        }
+        mctx.restore();
+      }
+
+      if (state.showGrid && state.geom) {
+        const colors = {
+          SNOW: "rgba(255,255,255,0.45)",
+          ICE: "rgba(56,189,248,0.45)",
+          ROCK: "rgba(100,116,139,0.65)",
+          PORTAL: "rgba(217,70,239,0.60)",
+          START: "rgba(34,197,94,0.75)"
+        };
+        const labels = { SNOW: "雪", ICE: "冰", ROCK: "石", PORTAL: "传", START: "起" };
+        const rx = state.geom.dx * 0.6667, ry = state.geom.dy * 0.50;
+        mctx.save();
+        mctx.font = `700 ${Math.round(state.geom.dx * 0.24)}px "Microsoft YaHei",sans-serif`;
+        mctx.textAlign = "center";
+        mctx.textBaseline = "middle";
+        for (const [k, t] of state.cells.entries()) {
+          const [c, r] = k.split(",").map(Number);
+          const [cx, cy] = cellCenter(c, r, state.geom);
+          mctx.beginPath();
+          for (let i = 0; i < 6; i++) {
+            const ang = (Math.PI / 3) * i;
+            const px = cx + rx * Math.cos(ang), py = cy + ry * Math.sin(ang);
+            if (i === 0) mctx.moveTo(px, py); else mctx.lineTo(px, py);
+          }
+          mctx.closePath();
+          mctx.fillStyle = colors[t] || "rgba(255,255,255,0.2)";
+          mctx.fill();
+          mctx.lineWidth = 2;
+          mctx.strokeStyle = "#0f172a";
+          mctx.stroke();
+          mctx.fillStyle = "#0f172a";
+          mctx.fillText(labels[t] || "", cx, cy);
+        }
+        mctx.restore();
+      }
+    }
+
+    function cancelSolver() {
+      if (state.worker) {
+        state.worker.terminate();
+        state.worker = null;
+      }
+      $("btnCancelSolve").classList.add("hidden");
+      $("progressBox").classList.add("hidden");
+    }
+
+    function computeLevelSig(cells) {
+      if (!cells || cells.size === 0) return "";
+      let minC = 1e9, minR = 1e9;
+      for (const k of cells.keys()) {
+        const [c, r] = k.split(",").map(Number);
+        if (c < minC) minC = c;
+        if (r < minR) minR = r;
+      }
+      const evenC = (minC & 1) ? minC - 1 : minC;
+      const sigItems = [];
+      for (const [k, t] of cells.entries()) {
+        if (t === "ROCK" || t === "PORTAL") {
+          const [c, r] = k.split(",").map(Number);
+          sigItems.push(`${t[0]}:${c - evenC},${r - minR}`);
+        }
+      }
+      sigItems.sort();
+      return sigItems.join("|");
+    }
+
+    function updateSessionUI() {
+      const s = state.session;
+      const res = state.result;
+      $("ledSpent").textContent = s.spentSlides;
+      $("btnUndoStage").disabled = s.history.length === 0;
+      $("btnResetSession").disabled = s.spentSlides === 0 && s.history.length === 0;
+      $("btnExportReplay").disabled = !res && s.history.length === 0;
+      if (!res) {
+        $("ledCurrent").textContent = "-";
+        $("ledTotal").textContent = s.spentSlides > 0 ? `已走 ${s.spentSlides} 步` : "-";
+      } else if (res.isStaged) {
+        $("ledCurrent").textContent = res.totalSlides;
+        $("ledTotal").textContent = `预计总计 ~${(s.spentSlides + res.expectedTotal).toFixed(1)} 步`;
+        $("ledTotal").style.color = "#38bdf8";
+      } else {
+        $("ledCurrent").textContent = res.totalSlides;
+        $("ledTotal").textContent = `本关最终总计 ${s.spentSlides + res.totalSlides} 步`;
+        $("ledTotal").style.color = "#4ade80";
+      }
+      if (s.history.length > 0) {
+        $("stageTrail").classList.remove("hidden");
+        $("stageTrail").innerHTML = "已走明细：" + s.history
+          .map((h, i) => `第${i + 1}段 <strong>${h.stageSlides}步</strong>(清${h.stageCleared}格)`)
+          .join(" → ") + (res ? ` → 本段 <strong>${res.totalSlides}步</strong>` : "");
+      } else {
+        $("stageTrail").classList.add("hidden");
+        $("stageTrail").innerHTML = "";
+      }
+    }
+
+    function cancelPickingLanding() {
+      state.session.pickingLanding = false;
+      state.session.pendingTeleport = null;
+      state.hoverKey = null;
+      $("pickBanner").classList.add("hidden");
+      drawDisplayCanvas();
+    }
+
+    function enterPickingLanding() {
+      if (!state.result || !state.result.isStaged) return;
+      const res = state.result;
+      const nextCells = new Map(state.cells);
+      for (const [k, t] of nextCells.entries()) {
+        if (t === "START") nextCells.set(k, "ICE");
+      }
+      let clearedCount = 0;
+      for (const seg of res.segments) {
+        for (const pk of seg.path) {
+          if (nextCells.get(pk) === "SNOW") {
+            nextCells.set(pk, "ICE");
+            clearedCount++;
+          }
+        }
+      }
+      state.session.pickingLanding = true;
+      state.session.pendingTeleport = {
+        nextCells,
+        stageSlides: res.totalSlides,
+        stageCleared: clearedCount,
+        portalKey: res.portalEndgame ? res.portalEndgame.portal : null
+      };
+      $("pickBanner").classList.remove("hidden");
+      drawDisplayCanvas();
+    }
+
+    function commitLandingPick(landKey) {
+      const pt = state.session.pendingTeleport;
+      if (!pt || pt.nextCells.get(landKey) !== "SNOW") return;
+      state.session.history.push({
+        stageIndex: state.session.history.length + 1,
+        cells: new Map(state.cells),
+        spentSlides: state.session.spentSlides,
+        stageSlides: pt.stageSlides,
+        stageCleared: pt.stageCleared,
+        solverType: state.result ? (state.result.solverType || (state.result.isStaged ? "staged_pareto" : "single_run")) : "staged",
+        expectedTotal: state.result ? state.result.expectedTotal : null,
+        segments: state.result ? state.result.segments : [],
+        portalEntered: pt.portalKey,
+        landKey
+      });
+      state.session.spentSlides += pt.stageSlides;
+      pt.nextCells.set(landKey, "START");
+      state.cells = pt.nextCells;
+      state.session.pickingLanding = false;
+      state.session.pendingTeleport = null;
+      state.hoverKey = null;
+      $("pickBanner").classList.add("hidden");
+      updateCountsUI();
+      updateSessionUI();
+      drawDisplayCanvas();
+      runSolver();
+    }
+
+    function undoStage() {
+      if (state.session.history.length === 0) return;
+      cancelPickingLanding();
+      const prev = state.session.history.pop();
+      state.cells = new Map(prev.cells);
+      state.session.spentSlides = prev.spentSlides;
+      updateCountsUI();
+      updateSessionUI();
+      drawDisplayCanvas();
+      runSolver();
+    }
+
+    function resetSession() {
+      cancelPickingLanding();
+      state.session.spentSlides = 0;
+      state.session.history = [];
+      if (state.initialCells && state.initialCells.size > 0) {
+        state.cells = new Map(state.initialCells);
+        updateCountsUI();
+        drawDisplayCanvas();
+        runSolver();
+      } else {
+        updateSessionUI();
+      }
+    }
+
+    function applySolvedOption(res, elapsedMs) {
+      state.result = res;
+      $("resSlides").textContent = res.totalSlides + (res.isExact ? "" : "*");
+      $("resSteps").textContent = res.totalSteps;
+      $("resRevisits").textContent = res.revisits;
+      $("resUturns").textContent = res.uturns;
+      $("resCleared").textContent = `${res.cleared}/${res.totalSnow}`;
+      if (elapsedMs !== undefined) $("resTime").textContent = `${elapsedMs}ms`;
+
+      state.renderedCanvas = renderRouteToCanvas(
+        state.img, state.geom, res, state.mode, state.initialCells, state.cells, state.session.spentSlides
+      );
+      drawDisplayCanvas();
+      updateSessionUI();
+
+      $("btnDownload").disabled = false;
+      $("btnCopyImg").disabled = false;
+      $("btnCopyText").disabled = false;
+
+      let stepsHtml = "";
+      if (state.stagedMeta && state.stagedMeta.options) {
+        const opts = state.stagedMeta.options;
+        const selIdx = state.stagedMeta.selectedIndex;
+        const mc = res.rolloutStats;
+        const isMdpBanner = res.solverType === "exact_mdp" || opts.some(o => o.solverType === "exact_mdp");
+        const bannerTitle = isMdpBanner
+          ? `🧠 <strong>残局精确 MDP</strong>（≤10格支持连环传送，数学严格期望最优）：`
+          : `🌀 <strong>分段模式</strong>：已用蒙特卡洛 Rollout 评估各帕累托方案的<strong>整局期望步数</strong>（可点击切换）：`;
+        stepsHtml += `<div style="margin-bottom:8px; padding:7px 10px; border-radius:8px; background:rgba(56,189,248,0.12); border:1px solid rgba(56,189,248,0.35); color:#bae6fd; font-size:12px;">
+          ${bannerTitle}
+          <div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:6px;">
+            ${opts.map((o, idx) => {
+              const label = o.solverType === "exact_mdp"
+                ? `${o.tag}：${o.totalSlides}步进传送 | 精确期望 ${o.expectedTotal.toFixed(2)} 步`
+                : (o.isStaged
+                    ? `${o.tag}：${o.totalSlides}步清${o.cleared}格 | 预计整局 ${o.expectedTotal.toFixed(1)} 步`
+                    : `${o.tag}：${o.totalSlides}步一次全清 (0随机)`);
+              return `<button type="button" class="brush-btn ${idx === selIdx ? "active" : ""}" data-opt-idx="${idx}" style="font-size:11.5px;">${label}</button>`;
+            }).join("")}
+          </div>
+          ${res.exactBounds ? `<div style="margin-top:6px; color:#e0f2fe; font-size:11.5px;">🎯 精确 MDP 计算：本段起严格期望 <strong>${res.expectedTotal}</strong> 步（最好 <strong>${res.exactBounds.best}</strong> ~ 最坏保底 <strong>${res.exactBounds.worst}</strong> 步）</div>` : ""}
+          ${mc ? `<div style="margin-top:6px; color:#e0f2fe; font-size:11.5px;">🎲 蒙特卡洛 ${mc.rolloutCount} 局模拟：本段起预计再走 <strong>${mc.expectedTotal}</strong> 步（中位数 ${mc.medianTotal} 步，最好 ${mc.bestTotal} ~ 最坏 ${mc.worstTotal} 步）</div>` : ""}
+        </div>`;
+      }
+      stepsHtml += res.segments
+        .map(s => `<span class="step-chip"><strong>${s.step}.</strong> ${DIR_CN[s.dir]}</span>`)
+        .join("");
+      if (res.portalEndgame) {
+        const pe = res.portalEndgame;
+        const m = res.segments.length;
+        if (pe.type === "staged") {
+          stepsHtml += `<div style="margin-top:10px; display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
+            <button id="btnPickLanding" type="button" class="btn btn-primary" style="font-size:12.5px;">🌀 已按路线进传送 → 点选落点继续（免截图）</button>
+          </div>
+          <div style="margin-top:6px; color:#f0abfc; font-size:11.5px;">💡 滑进传送阵后直接在图上点选小狗落点即可记账续算；也可随时截图 Ctrl+V 接力。</div>`;
+        } else if (pe.type === "rem1") {
+          stepsHtml += `<div style="margin-top:8px; padding:6px 10px; border-radius:8px; background:rgba(217,70,239,0.14); border:1px solid rgba(217,70,239,0.35); color:#f0abfc; font-size:12px;">🌀 第 ${m} 步进入传送阵时全图仅剩 1 格积雪，100% 必传过去直接通关！</div>`;
+        } else if (pe.type === "rem2") {
+          const [bA, bB] = pe.branches;
+          stepsHtml += `<div style="margin-top:8px; padding:6px 10px; border-radius:8px; background:rgba(217,70,239,0.14); border:1px solid rgba(217,70,239,0.35); color:#f0abfc; font-size:12px;">🌀 第 ${m} 步进入传送阵（仅剩 A/B 两格，100% 保底共 ${res.totalSlides} 步）：<br>• 落到 <strong>A</strong> → 第 ${res.totalSlides} 步滑【<strong>${DIR_CN[bA.dir]}</strong>】通关<br>• 落到 <strong>B</strong> → 第 ${res.totalSlides} 步滑【<strong>${DIR_CN[bB.dir]}</strong>】通关</div>`;
+        }
+      }
+      $("stepsList").innerHTML = stepsHtml;
+      if (state.stagedMeta && state.stagedMeta.options) {
+        $("stepsList").querySelectorAll("[data-opt-idx]").forEach(btn => {
+          btn.addEventListener("click", () => {
+            const idx = parseInt(btn.dataset.optIdx, 10);
+            state.stagedMeta.selectedIndex = idx;
+            applySolvedOption(state.stagedMeta.options[idx]);
+          });
+        });
+      }
+      const pickBtn = $("btnPickLanding");
+      if (pickBtn) pickBtn.addEventListener("click", enterPickingLanding);
+    }
+
+    function runSolver() {
+      if (!state.img || state.cells.size === 0) return;
+      cancelSolver();
+      state.result = null;
+      state.stagedMeta = null;
+      state.renderedCanvas = null;
+      drawDisplayCanvas();
+
+      $("resSlides").textContent = "-";
+      $("resSteps").textContent = "-";
+      $("resRevisits").textContent = "-";
+      $("resUturns").textContent = "-";
+      $("resCleared").textContent = "-";
+      $("resTime").textContent = "-";
+      $("stepsList").innerHTML = '<span class="hint">正在求解中...</span>';
+      $("btnDownload").disabled = true;
+      $("btnCopyImg").disabled = true;
+      $("btnCopyText").disabled = true;
+      $("btnCancelSolve").classList.remove("hidden");
+      $("progressBox").classList.remove("hidden");
+      $("progressText").textContent = "正在构建图并搜索最优路线...";
+      $("progressFill").style.width = "10%";
+
+      const blob = new Blob([WORKER_SRC], { type: "application/javascript" });
+      const url = URL.createObjectURL(blob);
+      const worker = new Worker(url);
+      URL.revokeObjectURL(url);
+      state.worker = worker;
+
+      worker.onmessage = (ev) => {
+        const msg = ev.data;
+        if (msg.type === "progress") {
+          const pct = msg.totalSnow > 0 ? Math.min(95, Math.round((msg.maxCleared / msg.totalSnow) * 100)) : 50;
+          $("progressFill").style.width = `${pct}%`;
+          $("progressText").textContent = msg.isRevMode
+            ? `搜索中：重复 ${msg.depth} 格层 | 状态 ${msg.states.toLocaleString()} | 最高消雪 ${msg.maxCleared}/${msg.totalSnow}`
+            : `搜索中：第 ${msg.depth} 步 | 状态 ${msg.states.toLocaleString()} | 最高消雪 ${msg.maxCleared}/${msg.totalSnow}`;
+        } else if (msg.type === "done") {
+          cancelSolver();
+          if (msg.error || (msg.result && msg.result.error)) {
+            const err = msg.error || msg.result.error;
+            $("stepsList").innerHTML = `<span style="color:#fca5a5;">❌ ${err}</span>`;
+            return;
+          }
+          const res = msg.result;
+          if (res.isStaged || res.isMultiOption) {
+            state.stagedMeta = { options: res.options, selectedIndex: res.selectedIndex };
+            applySolvedOption(res.options[res.selectedIndex], res.elapsedMs);
+          } else {
+            state.stagedMeta = null;
+            applySolvedOption(res, res.elapsedMs);
+          }
+        }
+      };
+      worker.postMessage({ cellsArr: Array.from(state.cells.entries()), mode: state.mode, usePortalEndgame: state.usePortalEndgame });
+    }
+
+    function loadImageElement(img) {
+      state.img = img;
+      state.W = img.naturalWidth || img.width;
+      state.H = img.naturalHeight || img.height;
+
+      const off = document.createElement("canvas");
+      off.width = state.W; off.height = state.H;
+      const octx = off.getContext("2d");
+      octx.drawImage(img, 0, 0);
+      state.imgData = octx.getImageData(0, 0, state.W, state.H).data;
+
+      const { geom, lum } = detectGridGeometry(state.imgData, state.W, state.H);
+      state.lum = lum;
+      let cells = classifyCells(state.imgData, state.W, state.H, geom, lum);
+      const refined = refineGeometryWithPortals(state.imgData, state.W, state.H, geom, cells);
+      if (refined !== geom) {
+        const cells2 = classifyCells(state.imgData, state.W, state.H, refined, lum);
+        if (cells2.size >= cells.size) {
+          cells = cells2;
+          state.geom = refined;
+        } else {
+          state.geom = geom;
+        }
+      } else {
+        state.geom = geom;
+      }
+      cancelPickingLanding();
+      const prevSnowCount = Array.from(state.cells.values()).filter(v => v === "SNOW").length;
+      const newSnowCount = Array.from(cells.values()).filter(v => v === "SNOW").length;
+      const newSig = computeLevelSig(cells);
+      if (state.session.levelSig && newSig === state.session.levelSig && newSnowCount < prevSnowCount && state.result) {
+        state.session.history.push({
+          cells: new Map(state.cells),
+          spentSlides: state.session.spentSlides,
+          stageSlides: state.result.totalSlides,
+          stageCleared: state.result.cleared,
+          landKey: "screenshot"
+        });
+        state.session.spentSlides += state.result.totalSlides;
+      } else if (newSig !== state.session.levelSig) {
+        state.session.levelSig = newSig;
+        state.session.spentSlides = 0;
+        state.session.history = [];
+      }
+
+      state.autoGeom = { ...state.geom };
+      state.cells = cells;
+      state.initialCells = new Map(cells);
+
+      $("dropZone").classList.add("hidden");
+      $("canvasWrap").classList.remove("hidden");
+      $("btnReSolve").disabled = false;
+      $("btnReclassify").disabled = false;
+      $("btnAutoDetect").disabled = false;
+      $("btnExportJson").disabled = false;
+
+      syncSlidersFromGeom();
+      updateCountsUI();
+      updateSessionUI();
+      drawDisplayCanvas();
+      runSolver();
+    }
+
+    function handleFile(file) {
+      if (!file || !file.type.startsWith("image/")) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => loadImageElement(img);
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    // Event bindings
+    $("fileInput").addEventListener("change", e => handleFile(e.target.files[0]));
+    const dz = $("dropZone");
+    dz.addEventListener("click", () => $("fileInput").click());
+    dz.addEventListener("dragover", e => { e.preventDefault(); dz.classList.add("dragover"); });
+    dz.addEventListener("dragleave", () => dz.classList.remove("dragover"));
+    dz.addEventListener("drop", e => { e.preventDefault(); dz.classList.remove("dragover"); handleFile(e.dataTransfer.files[0]); });
+    window.addEventListener("paste", e => {
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      for (const it of items) {
+        if (it.type.startsWith("image/")) {
+          const file = it.getAsFile();
+          if (activeTab === "simulator") handleSimFile(file);
+          else handleFile(file);
+          break;
+        }
+      }
+    });
+
+    $("togglePortalEndgame").addEventListener("click", () => {
+      state.usePortalEndgame = !state.usePortalEndgame;
+      const btn = $("togglePortalEndgame");
+      btn.classList.toggle("active", state.usePortalEndgame);
+      btn.textContent = state.usePortalEndgame ? "🌀 残局传送优化: 开" : "🌀 残局传送优化: 关";
+      if (state.img) runSolver();
+      if (sim.initialCells.size > 0 && sim.advisorOn) runSimAdvisor();
+    });
+
+    document.querySelectorAll(".mode-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".mode-btn").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        state.mode = btn.dataset.mode;
+        if (state.img) runSolver();
+        if (sim.initialCells.size > 0 && sim.advisorOn) runSimAdvisor();
+      });
+    });
+
+    document.querySelectorAll(".brush-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".brush-btn").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        state.brush = btn.dataset.brush;
+        if (!state.showGrid) {
+          state.showGrid = true;
+          $("toggleGridOverlay").checked = true;
+          drawDisplayCanvas();
+        }
+      });
+    });
+
+    $("toggleGridOverlay").addEventListener("change", e => {
+      state.showGrid = e.target.checked;
+      drawDisplayCanvas();
+    });
+
+    function findHexAtCanvasEvent(e) {
+      if (!state.geom) return null;
+      const rect = mainCanvas.getBoundingClientRect();
+      const x = ((e.clientX - rect.left) * mainCanvas.width) / rect.width;
+      const y = ((e.clientY - rect.top) * mainCanvas.height) / rect.height;
+      let bestK = null, bestD = state.geom.dx * 0.55;
+      const cApprox = Math.round((x - state.geom.x0) / state.geom.dx);
+      const rApprox = Math.round((y - state.geom.y0) / state.geom.dy);
+      for (let c = cApprox - 1; c <= cApprox + 1; c++) {
+        for (let r = rApprox - 1; r <= rApprox + 1; r++) {
+          const [cx, cy] = cellCenter(c, r, state.geom);
+          const d = Math.hypot(x - cx, y - cy);
+          if (d < bestD) { bestD = d; bestK = cellKey(c, r); }
+        }
+      }
+      return bestK;
+    }
+
+    mainCanvas.addEventListener("mousemove", e => {
+      if (!state.session.pickingLanding || !state.session.pendingTeleport) return;
+      const k = findHexAtCanvasEvent(e);
+      const isSnow = k && state.session.pendingTeleport.nextCells.get(k) === "SNOW";
+      const nextHover = isSnow ? k : null;
+      if (nextHover !== state.hoverKey) {
+        state.hoverKey = nextHover;
+        drawDisplayCanvas();
+      }
+    });
+
+    mainCanvas.addEventListener("click", e => {
+      if (state.session.pickingLanding) {
+        const k = findHexAtCanvasEvent(e);
+        if (k && state.session.pendingTeleport && state.session.pendingTeleport.nextCells.get(k) === "SNOW") {
+          commitLandingPick(k);
+        }
+        return;
+      }
+      if (!state.showGrid || !state.geom) return;
+      const bestK = findHexAtCanvasEvent(e);
+      if (!bestK) return;
+      if (state.brush === "EMPTY") {
+        state.cells.delete(bestK);
+      } else {
+        if (state.brush === "START") {
+          for (const [k, v] of state.cells.entries()) if (v === "START") state.cells.set(k, "ICE");
+        }
+        state.cells.set(bestK, state.brush);
+      }
+      updateCountsUI();
+      drawDisplayCanvas();
+    });
+
+    ["X0", "Y0", "Dx", "Dy"].forEach(name => {
+      $("sl" + name).addEventListener("input", () => {
+        if (!state.geom) return;
+        state.geom = {
+          x0: parseFloat($("slX0").value),
+          y0: parseFloat($("slY0").value),
+          dx: parseFloat($("slDx").value),
+          dy: parseFloat($("slDy").value)
+        };
+        syncSlidersFromGeom();
+        state.showGrid = true;
+        $("toggleGridOverlay").checked = true;
+        drawDisplayCanvas();
+      });
+    });
+
+    $("btnReclassify").addEventListener("click", () => {
+      if (!state.imgData || !state.geom) return;
+      state.cells = classifyCells(state.imgData, state.W, state.H, state.geom, state.lum);
+      updateCountsUI();
+      drawDisplayCanvas();
+    });
+
+    $("btnAutoDetect").addEventListener("click", () => {
+      if (!state.autoGeom || !state.imgData) return;
+      state.geom = { ...state.autoGeom };
+      syncSlidersFromGeom();
+      state.cells = classifyCells(state.imgData, state.W, state.H, state.geom, state.lum);
+      updateCountsUI();
+      drawDisplayCanvas();
+      runSolver();
+    });
+
+    $("btnCancelPick").addEventListener("click", cancelPickingLanding);
+    $("btnUndoStage").addEventListener("click", undoStage);
+    $("btnResetSession").addEventListener("click", resetSession);
+    $("btnSpentMinus").addEventListener("click", () => {
+      if (state.session.spentSlides > 0) {
+        state.session.spentSlides--;
+        updateSessionUI();
+      }
+    });
+    $("btnSpentPlus").addEventListener("click", () => {
+      state.session.spentSlides++;
+      updateSessionUI();
+    });
+
+    $("btnReSolve").addEventListener("click", runSolver);
+    $("btnCancelSolve").addEventListener("click", cancelSolver);
+
+    $("btnExportReplay").addEventListener("click", () => {
+      const s = state.session;
+      const res = state.result;
+      if (!res && s.history.length === 0) return;
+      const stages = s.history.map((h, i) => ({
+        stageIndex: i + 1,
+        status: "completed",
+        solverType: h.solverType || "staged",
+        slides: h.stageSlides,
+        clearedSnow: h.stageCleared,
+        expectedTotalFromStage: h.expectedTotal ?? null,
+        portalEntered: h.portalEntered || null,
+        chosenLanding: h.landKey || null,
+        segments: (h.segments || []).map(seg => ({
+          step: seg.step,
+          dir: seg.dir,
+          dirCn: DIR_CN[seg.dir],
+          from: seg.from,
+          to: seg.to,
+          path: seg.path
+        }))
+      }));
+      if (res) {
+        stages.push({
+          stageIndex: stages.length + 1,
+          status: res.isStaged ? "current_staged_plan" : "current_finish_plan",
+          solverType: res.solverType || (res.isStaged ? "staged_pareto" : "single_run"),
+          slides: res.totalSlides,
+          clearedSnow: res.cleared,
+          totalSnowInStage: res.totalSnow,
+          expectedTotalFromStage: res.expectedTotal ?? res.totalSlides,
+          exactBounds: res.exactBounds || null,
+          portalEndgame: res.portalEndgame || null,
+          segments: res.segments.map(seg => ({
+            step: seg.step,
+            dir: seg.dir,
+            dirCn: DIR_CN[seg.dir],
+            from: seg.from,
+            to: seg.to,
+            path: seg.path
+          }))
+        });
+      }
+      const cumSlides = s.spentSlides + (res ? res.totalSlides : 0);
+      const expFinal = res ? +(s.spentSlides + (res.expectedTotal ?? res.totalSlides)).toFixed(2) : s.spentSlides;
+      const payload = {
+        version: "1.0",
+        exportedAt: new Date().toISOString(),
+        levelSignature: s.levelSig,
+        imageSize: { width: state.W, height: state.H },
+        geom: state.geom,
+        mode: state.mode,
+        usePortalEndgame: state.usePortalEndgame,
+        initialBoard: Array.from(state.initialCells.entries()).map(([k, type]) => {
+          const [c, r] = k.split(",").map(Number);
+          return { c, r, type };
+        }),
+        summary: {
+          spentSlides: s.spentSlides,
+          currentStageSlides: res ? res.totalSlides : 0,
+          cumulativeSlides: cumSlides,
+          expectedFinalTotal: expFinal,
+          completedStages: s.history.length,
+          remainingSnow: Array.from(state.cells.values()).filter(v => v === "SNOW").length
+        },
+        stages
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      const stamp = new Date().toISOString().slice(0, 10);
+      a.download = `replay_${cumSlides}steps_${stamp}.json`;
+      a.href = URL.createObjectURL(blob);
+      a.click();
+      URL.revokeObjectURL(a.href);
+    });
+
+    $("btnExportJson").addEventListener("click", () => {
+      if (!state.cells || state.cells.size === 0) return;
+      const payload = {
+        width: state.W,
+        height: state.H,
+        geom: state.geom,
+        cells: Array.from(state.cells.entries()).map(([k, type]) => {
+          const [c, r] = k.split(",").map(Number);
+          return { c, r, type };
+        })
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.download = `board_${state.cells.size}cells.json`;
+      a.href = URL.createObjectURL(blob);
+      a.click();
+      URL.revokeObjectURL(a.href);
+    });
+
+    $("btnDownload").addEventListener("click", () => {
+      if (!state.renderedCanvas) return;
+      const a = document.createElement("a");
+      a.download = `ice_route_${state.mode}_${state.result.totalSlides}steps.png`;
+      a.href = state.renderedCanvas.toDataURL("image/png");
+      a.click();
+    });
+
+    $("btnCopyImg").addEventListener("click", () => {
+      if (!state.renderedCanvas || !navigator.clipboard) return;
+      state.renderedCanvas.toBlob(blob => {
+        navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]).then(() => {
+          $("btnCopyImg").textContent = "已复制图片";
+          setTimeout(() => ($("btnCopyImg").textContent = "复制图片"), 1500);
+        });
+      });
+    });
+
+    $("btnCopyText").addEventListener("click", () => {
+      if (!state.result) return;
+      let txt = state.result.segments.map(s => `${s.step}.${DIR_CN[s.dir]}`).join(" → ");
+      if (state.result.portalEndgame) {
+        const pe = state.result.portalEndgame;
+        if (pe.type === "rem1") txt += " → [传送至最后一格通关]";
+        else if (pe.type === "rem2") {
+          const [bA, bB] = pe.branches;
+          txt += ` → [传送后: 落A滑${DIR_CN[bA.dir]} / 落B滑${DIR_CN[bB.dir]} 通关]`;
+        }
+      }
+      navigator.clipboard.writeText(txt).then(() => {
+        $("btnCopyText").textContent = "已复制";
+        setTimeout(() => ($("btnCopyText").textContent = "复制文字路线"), 1500);
+      });
+    });
+
+    // ============================================================
+    // 6. Interactive Abstract Hex-Board Simulator Sandbox
+    // ============================================================
+    const SIM_STORAGE_KEY = "ice_slide_sim_records_v1";
+    let activeTab = "planner";
+    const simCanvas = $("simCanvas");
+    const sctx = simCanvas.getContext("2d");
+
+    const sim = {
+      boardSig: "",
+      initialCells: new Map(),
+      startPos: null,
+      cells: new Map(),
+      playerPos: null,
+      slides: 0,
+      portalsUsed: 0,
+      moveLog: [],
+      undoStack: [],
+      awaitingTeleport: false,
+      pendingPortal: null,
+      teleportMode: "manual", // "manual" | "random"
+      showTrail: true,
+      showHint: false,
+      advisorOn: true,
+      advisorResult: null,
+      advisorTimer: null,
+      worker: null,
+      viewingRecord: null,
+      isNewRecord: false,
+      hoverDir: null,
+      hoverKey: null,
+      layout: null
+    };
+
+    function switchTab(tab) {
+      activeTab = tab;
+      $("tabPlanner").classList.toggle("active", tab === "planner");
+      $("tabSimulator").classList.toggle("active", tab === "simulator");
+      $("viewPlanner").classList.toggle("hidden", tab !== "planner");
+      $("viewSimulator").classList.toggle("hidden", tab !== "simulator");
+      if (tab === "simulator" && sim.initialCells.size === 0 && state.cells.size > 0) {
+        syncSimFromPlanner();
+      }
+    }
+
+    $("tabPlanner").addEventListener("click", () => switchTab("planner"));
+    $("tabSimulator").addEventListener("click", () => switchTab("simulator"));
+
+    function loadAllSimRecords() {
+      try {
+        return JSON.parse(localStorage.getItem(SIM_STORAGE_KEY) || "{}");
+      } catch {
+        return {};
+      }
+    }
+
+    function getLevelRecords(sig) {
+      if (!sig) return [];
+      const all = loadAllSimRecords();
+      return Array.isArray(all[sig]) ? all[sig] : [];
+    }
+
+    function saveLevelRecords(sig, recs) {
+      if (!sig) return;
+      const all = loadAllSimRecords();
+      all[sig] = recs;
+      try {
+        localStorage.setItem(SIM_STORAGE_KEY, JSON.stringify(all));
+      } catch {}
+    }
+
+    function computeSimLayout(cellsMap) {
+      const W = 680, H = 760;
+      let minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9;
+      for (const k of cellsMap.keys()) {
+        const [c, r] = k.split(",").map(Number);
+        const x = c * 1.0;
+        const y = r + ((c & 1) ? 0.5 : 0.0);
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+      const spanC = Math.max(1, maxX - minX);
+      const spanR = Math.max(1, maxY - minY);
+      const pad = 64;
+      const dx = Math.min((W - pad * 2) / (spanC + 1.4), (H - pad * 2) / ((spanR + 1.2) * 1.075));
+      const dy = dx * 1.075;
+      const totalW = spanC * dx;
+      const totalH = spanR * dy;
+      const x0 = (W - totalW) * 0.5 - minX * dx;
+      const y0 = (H - totalH) * 0.5 - minY * dy;
+      return { W, H, x0, y0, dx, dy };
+    }
+
+    function simCellXY(k, layout, scale = 1) {
+      const [c, r] = k.split(",").map(Number);
+      return [
+        (layout.x0 + c * layout.dx) * scale,
+        (layout.y0 + (r + ((c & 1) ? 0.5 : 0)) * layout.dy) * scale
+      ];
+    }
+
+    function computeSimSlide(posKey, dir, cellsMap = sim.cells) {
+      let [c, r] = posKey.split(",").map(Number);
+      const path = [];
+      while (true) {
+        const [nc, nr] = stepHex(c, r, dir);
+        const nk = cellKey(nc, nr);
+        const t = cellsMap.get(nk);
+        if (!t || t === "ROCK" || t === "EMPTY") break;
+        c = nc; r = nr;
+        path.push(nk);
+        if (t === "PORTAL") break;
+      }
+      return { endKey: cellKey(c, r), path };
+    }
+
+    function simRemainingSnow() {
+      let cnt = 0;
+      for (const v of sim.cells.values()) if (v === "SNOW") cnt++;
+      return cnt;
+    }
+
+    function initSimBoard(cellsMap) {
+      if (!cellsMap || cellsMap.size === 0) return;
+      const cloned = new Map();
+      let startK = null;
+      for (const [k, t] of cellsMap.entries()) {
+        if (t === "EMPTY") continue;
+        if (t === "START") {
+          startK = k;
+          cloned.set(k, "ICE");
+        } else {
+          cloned.set(k, t);
+        }
+      }
+      if (!startK) {
+        for (const [k, t] of cloned.entries()) {
+          if (t !== "ROCK" && t !== "PORTAL") { startK = k; cloned.set(k, "ICE"); break; }
+        }
+      }
+      sim.initialCells = new Map(cloned);
+      sim.startPos = startK;
+      sim.boardSig = computeLevelSig(cellsMap);
+      sim.layout = computeSimLayout(cloned);
+
+      $("simDropZone").classList.add("hidden");
+      $("simCanvasWrap").classList.remove("hidden");
+      $("simKeyHint").classList.remove("hidden");
+      restartSimGame();
+    }
+
+    function restartSimGame() {
+      sim.cells = new Map(sim.initialCells);
+      sim.playerPos = sim.startPos;
+      sim.slides = 0;
+      sim.portalsUsed = 0;
+      sim.moveLog = [];
+      sim.undoStack = [];
+      sim.awaitingTeleport = false;
+      sim.pendingPortal = null;
+      sim.viewingRecord = null;
+      sim.isNewRecord = false;
+      sim.hoverDir = null;
+      sim.hoverKey = null;
+      updateSimUI();
+      drawSimCanvas();
+      scheduleSimAdvisor();
+    }
+
+    function pushSimUndo() {
+      sim.undoStack.push({
+        cells: new Map(sim.cells),
+        playerPos: sim.playerPos,
+        slides: sim.slides,
+        portalsUsed: sim.portalsUsed,
+        moveLog: sim.moveLog.map(m => ({ ...m })),
+        awaitingTeleport: sim.awaitingTeleport,
+        pendingPortal: sim.pendingPortal
+      });
+    }
+
+    function undoSimStep() {
+      if (sim.undoStack.length === 0) return;
+      const prev = sim.undoStack.pop();
+      sim.cells = prev.cells;
+      sim.playerPos = prev.playerPos;
+      sim.slides = prev.slides;
+      sim.portalsUsed = prev.portalsUsed;
+      sim.moveLog = prev.moveLog;
+      sim.awaitingTeleport = prev.awaitingTeleport;
+      sim.pendingPortal = prev.pendingPortal;
+      sim.viewingRecord = null;
+      sim.isNewRecord = false;
+      updateSimUI();
+      drawSimCanvas();
+      scheduleSimAdvisor();
+    }
+
+    function executeSimSlide(dir) {
+      if (!sim.playerPos || sim.awaitingTeleport || simRemainingSnow() === 0) return;
+      const { endKey, path } = computeSimSlide(sim.playerPos, dir);
+      if (path.length === 0) return;
+      sim.viewingRecord = null;
+      pushSimUndo();
+
+      const fromKey = sim.playerPos;
+      let cleared = 0;
+      let hitPortal = null;
+      const effPath = [];
+      let remBefore = simRemainingSnow();
+
+      for (const pk of path) {
+        effPath.push(pk);
+        if (sim.cells.get(pk) === "SNOW") {
+          sim.cells.set(pk, "ICE");
+          cleared++;
+          remBefore--;
+          if (remBefore === 0) break;
+        }
+        if (sim.cells.get(pk) === "PORTAL") {
+          hitPortal = pk;
+          break;
+        }
+      }
+
+      sim.slides++;
+      sim.playerPos = effPath[effPath.length - 1];
+      sim.moveLog.push({
+        type: "slide",
+        step: sim.slides,
+        dir,
+        from: fromKey,
+        to: sim.playerPos,
+        path: effPath,
+        cleared,
+        hitPortal
+      });
+
+      const remAfter = simRemainingSnow();
+      if (remAfter === 0) {
+        recordSimWin();
+        updateSimUI();
+        drawSimCanvas();
+        return;
+      }
+
+      if (hitPortal) {
+        if (remAfter === 1) {
+          // 100% deterministic last tile teleport
+          let onlySnow = null;
+          for (const [k, t] of sim.cells.entries()) if (t === "SNOW") { onlySnow = k; break; }
+          commitSimTeleport(onlySnow, true);
+          return;
+        }
+        if (sim.teleportMode === "random") {
+          const snows = [];
+          for (const [k, t] of sim.cells.entries()) if (t === "SNOW") snows.push(k);
+          const pick = snows[Math.floor(Math.random() * snows.length)];
+          commitSimTeleport(pick, true);
+          return;
+        }
+        sim.awaitingTeleport = true;
+        sim.pendingPortal = hitPortal;
+        updateSimUI();
+        drawSimCanvas();
+        return;
+      }
+
+      updateSimUI();
+      drawSimCanvas();
+      scheduleSimAdvisor();
+    }
+
+    function commitSimTeleport(landKey, skipUndo = false) {
+      if (!landKey || sim.cells.get(landKey) !== "SNOW") return;
+      if (!skipUndo) pushSimUndo();
+      const fromPortal = sim.pendingPortal || sim.playerPos;
+      sim.cells.set(landKey, "ICE");
+      sim.playerPos = landKey;
+      sim.portalsUsed++;
+      sim.awaitingTeleport = false;
+      sim.pendingPortal = null;
+      sim.hoverKey = null;
+      sim.moveLog.push({
+        type: "teleport",
+        from: fromPortal,
+        to: landKey
+      });
+      if (simRemainingSnow() === 0) {
+        recordSimWin();
+        updateSimUI();
+        drawSimCanvas();
+        return;
+      }
+      updateSimUI();
+      drawSimCanvas();
+      scheduleSimAdvisor();
+    }
+
+    function recordSimWin() {
+      const recs = getLevelRecords(sim.boardSig);
+      const prevBest = recs.length ? recs[0].totalSlides : Infinity;
+      const entry = {
+        id: Date.now(),
+        savedAt: new Date().toISOString(),
+        totalSlides: sim.slides,
+        portalsUsed: sim.portalsUsed,
+        moves: sim.moveLog.map(m => ({ ...m }))
+      };
+      recs.push(entry);
+      recs.sort((a, b) => a.totalSlides - b.totalSlides || a.portalsUsed - b.portalsUsed || a.id - b.id);
+      if (recs.length > 10) recs.length = 10;
+      saveLevelRecords(sim.boardSig, recs);
+      sim.isNewRecord = sim.slides < prevBest;
+      sim.advisorResult = null;
+    }
+
+    function exportSimRecordJson(rec) {
+      if (!rec) return;
+      const payload = {
+        version: "1.0",
+        source: "simulator_sandbox",
+        exportedAt: new Date().toISOString(),
+        levelSignature: sim.boardSig,
+        totalSlides: rec.totalSlides,
+        portalsUsed: rec.portalsUsed,
+        initialBoard: Array.from(sim.initialCells.entries()).map(([k, type]) => {
+          const [c, r] = k.split(",").map(Number);
+          return { c, r, type: k === sim.startPos ? "START" : type };
+        }),
+        moves: rec.moves
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.download = `sim_best_${rec.totalSlides}steps.json`;
+      a.href = URL.createObjectURL(blob);
+      a.click();
+      URL.revokeObjectURL(a.href);
+    }
+
+    function scheduleSimAdvisor() {
+      if (sim.advisorTimer) clearTimeout(sim.advisorTimer);
+      if (sim.worker) { sim.worker.terminate(); sim.worker = null; }
+      sim.advisorResult = null;
+      if (!sim.advisorOn || !sim.playerPos || sim.awaitingTeleport || simRemainingSnow() === 0) {
+        updateSimAdvisorUI();
+        return;
+      }
+      $("simAdvisorSummary").textContent = "正在实时计算推荐路线...";
+      sim.advisorTimer = setTimeout(runSimAdvisor, 50);
+    }
+
+    function runSimAdvisor() {
+      if (sim.worker) { sim.worker.terminate(); sim.worker = null; }
+      const cellsArr = [];
+      for (const [k, t] of sim.cells.entries()) {
+        cellsArr.push([k, k === sim.playerPos ? "START" : t]);
+      }
+      const blob = new Blob([WORKER_SRC], { type: "application/javascript" });
+      const url = URL.createObjectURL(blob);
+      const worker = new Worker(url);
+      URL.revokeObjectURL(url);
+      sim.worker = worker;
+
+      worker.onmessage = (ev) => {
+        const msg = ev.data;
+        if (msg.type === "done") {
+          sim.worker = null;
+          if (msg.error || (msg.result && msg.result.error)) {
+            sim.advisorResult = null;
+            $("simAdvisorSummary").textContent = "当前状态暂无推荐方案。";
+            return;
+          }
+          const r = msg.result;
+          sim.advisorResult = (r.isStaged || r.isMultiOption) ? r.options[r.selectedIndex] : r;
+          updateSimAdvisorUI();
+          if (sim.showHint) drawSimCanvas();
+        }
+      };
+      worker.postMessage({ cellsArr, mode: state.mode, usePortalEndgame: state.usePortalEndgame });
+    }
+
+    function updateSimAdvisorUI() {
+      const ar = sim.advisorResult;
+      if (simRemainingSnow() === 0 && sim.initialCells.size > 0) {
+        $("simAdvisorSummary").textContent = `🎉 已通关！总计 ${sim.slides} 步。`;
+        $("simAdvisorSteps").innerHTML = "";
+        $("simAutoStep").disabled = true;
+        $("simToggleHintBtn").disabled = true;
+        return;
+      }
+      if (sim.awaitingTeleport) {
+        $("simAdvisorSummary").textContent = "🌀 正在等待选择传送落点，选择后将自动给出新位置的推荐策略。";
+        $("simAdvisorSteps").innerHTML = "";
+        $("simAutoStep").disabled = true;
+        $("simToggleHintBtn").disabled = true;
+        return;
+      }
+      if (!ar || !ar.segments || ar.segments.length === 0) {
+        $("simAutoStep").disabled = true;
+        $("simToggleHintBtn").disabled = !ar;
+        return;
+      }
+      const nextDir = DIR_CN[ar.segments[0].dir];
+      const remExp = ar.expectedTotal !== undefined ? `预计剩余 ~${ar.expectedTotal} 步` : `预计剩余 ${ar.totalSlides} 步`;
+      const tag = ar.solverType === "exact_mdp" ? "精确 MDP" : (ar.isStaged ? "分段期望最优" : "单段确定全清");
+      $("simAdvisorSummary").innerHTML = `推荐下一步：【<strong style="color:#38bdf8;">${nextDir}</strong>】 · ${tag} · <strong>${remExp}</strong>`;
+      $("simAdvisorSteps").innerHTML = ar.segments
+        .slice(0, 14)
+        .map(s => `<span class="step-chip"><strong>${s.step}.</strong> ${DIR_CN[s.dir]}</span>`)
+        .join("") + (ar.segments.length > 14 ? `<span class="hint"> ...共${ar.segments.length}步</span>` : "");
+      $("simAutoStep").disabled = false;
+      $("simToggleHintBtn").disabled = false;
+    }
+
+    function updateSimUI() {
+      const rem = simRemainingSnow();
+      const recs = getLevelRecords(sim.boardSig);
+      $("simSlides").textContent = sim.slides;
+      $("simRemSnow").textContent = sim.initialCells.size ? rem : "-";
+      $("simPortals").textContent = sim.portalsUsed;
+      $("simBestSlides").textContent = recs.length ? `${recs[0].totalSlides}步` : "-";
+      $("simBoardBadge").textContent = sim.initialCells.size ? `${sim.initialCells.size} 格棋盘` : "等待棋盘";
+
+      $("simUndo").disabled = sim.undoStack.length === 0;
+      $("simRestart").disabled = sim.initialCells.size === 0;
+      $("simRandLand").disabled = !sim.awaitingTeleport;
+
+      const banner = $("simBanner");
+      if (sim.initialCells.size > 0 && rem === 0) {
+        banner.className = "sim-banner win";
+        banner.innerHTML = `<span>🎉 恭喜通关！本次共 <strong>${sim.slides} 步</strong>（传送 ${sim.portalsUsed} 次）${sim.isNewRecord ? " 🏆 刷新最少步数纪录！" : ""}</span>
+          <button id="simBannerRestart" class="btn" style="padding:4px 10px; font-size:12px;">再来一局探索更少步数</button>`;
+        banner.classList.remove("hidden");
+        $("simBannerRestart").addEventListener("click", restartSimGame);
+      } else if (sim.awaitingTeleport) {
+        banner.className = "sim-banner portal";
+        banner.innerHTML = `<span>🌀 已进入传送阵！请点击棋盘上任意高亮雪格作为传送落点</span>
+          <button id="simBannerRand" class="btn" style="padding:4px 10px; font-size:12px;">🎲 随机一格</button>`;
+        banner.classList.remove("hidden");
+        $("simBannerRand").addEventListener("click", () => {
+          const snows = [];
+          for (const [k, t] of sim.cells.entries()) if (t === "SNOW") snows.push(k);
+          if (snows.length) commitSimTeleport(snows[Math.floor(Math.random() * snows.length)]);
+        });
+      } else {
+        banner.classList.add("hidden");
+      }
+
+      // Move log
+      if (sim.moveLog.length === 0) {
+        $("simMoveLog").innerHTML = '<span class="hint">暂无步骤</span>';
+      } else {
+        $("simMoveLog").innerHTML = sim.moveLog.map(m =>
+          m.type === "teleport"
+            ? `<span class="step-chip" style="border-color:rgba(217,70,239,0.5); color:#f0abfc;">🌀 传送→(${m.to})</span>`
+            : `<span class="step-chip"><strong>${m.step}.</strong> ${DIR_CN[m.dir]}</span>`
+        ).join("");
+      }
+
+      // Records leaderboard
+      $("simShowBest").disabled = recs.length === 0;
+      $("simExportBest").disabled = recs.length === 0;
+      $("simClearRecords").disabled = recs.length === 0;
+      $("simShowBest").textContent = sim.viewingRecord ? "👁️ 返回当前对局" : "👁️ 在棋盘显示最佳路线";
+
+      if (recs.length === 0) {
+        $("simRecordsList").innerHTML = '<span class="hint">通关一次后，会自动把本关步数最少的路线保存下来。</span>';
+      } else {
+        $("simRecordsList").innerHTML = recs.map((r, i) => `
+          <div class="record-item ${i === 0 ? "best" : ""}">
+            <span>${i === 0 ? "🏆" : `#${i + 1}`} <strong>${r.totalSlides} 步</strong> <span style="color:var(--muted);">(传送 ${r.portalsUsed} 次)</span></span>
+            <div style="display:flex; gap:5px;">
+              <button class="btn" data-rec-view="${i}" style="padding:2px 7px; font-size:11px;">查看</button>
+              <button class="btn" data-rec-exp="${i}" style="padding:2px 7px; font-size:11px;">JSON</button>
+            </div>
+          </div>
+        `).join("");
+        $("simRecordsList").querySelectorAll("[data-rec-view]").forEach(btn => {
+          btn.addEventListener("click", () => {
+            const idx = parseInt(btn.dataset.recView, 10);
+            sim.viewingRecord = recs[idx];
+            updateSimUI();
+            drawSimCanvas();
+          });
+        });
+        $("simRecordsList").querySelectorAll("[data-rec-exp]").forEach(btn => {
+          btn.addEventListener("click", () => {
+            const idx = parseInt(btn.dataset.recExp, 10);
+            exportSimRecordJson(recs[idx]);
+          });
+        });
+      }
+      updateSimAdvisorUI();
+    }
+
+    function drawSimMoveList(ctx, moves, layout, S, dashedHint = false) {
+      const slideMoves = moves.filter(m => m.type === "slide");
+      const n = slideMoves.length;
+      if (n === 0) return;
+
+      ctx.save();
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      if (dashedHint) ctx.setLineDash([7 * S, 6 * S]);
+
+      for (let i = 0; i < moves.length; i++) {
+        const m = moves[i];
+        if (m.type === "teleport") {
+          const p1 = simCellXY(m.from, layout, S);
+          const p2 = simCellXY(m.to, layout, S);
+          const vx = p2[0] - p1[0], vy = p2[1] - p1[1];
+          const L = Math.hypot(vx, vy) || 1;
+          const cx = (p1[0] + p2[0]) * 0.5 - (vy / L) * Math.min(38 * S, L * 0.16);
+          const cy = (p1[1] + p2[1]) * 0.5 + (vx / L) * Math.min(38 * S, L * 0.16);
+          ctx.save();
+          ctx.setLineDash([6 * S, 5 * S]);
+          ctx.strokeStyle = "#e879f9";
+          ctx.lineWidth = 2.6 * S;
+          ctx.beginPath();
+          ctx.moveTo(p1[0], p1[1]);
+          ctx.quadraticCurveTo(cx, cy, p2[0], p2[1]);
+          ctx.stroke();
+          ctx.restore();
+          continue;
+        }
+        const p1 = simCellXY(m.from, layout, S);
+        const p2 = simCellXY(m.to, layout, S);
+        const col = dashedHint ? [56, 189, 248] : gradColor(n > 1 ? (m.step - 1) / (n - 1) : 0);
+        if (!dashedHint) {
+          ctx.strokeStyle = "rgba(255,255,255,0.82)";
+          ctx.lineWidth = 6.5 * S;
+          ctx.beginPath(); ctx.moveTo(p1[0], p1[1]); ctx.lineTo(p2[0], p2[1]); ctx.stroke();
+        }
+        ctx.strokeStyle = rgbCss(col, dashedHint ? 0.72 : 0.96);
+        ctx.lineWidth = (dashedHint ? 3.2 : 3.6) * S;
+        ctx.beginPath(); ctx.moveTo(p1[0], p1[1]); ctx.lineTo(p2[0], p2[1]); ctx.stroke();
+        drawArrowHead(ctx, p1, p2, 0.55, 8.5 * S, rgbCss(col, 1), "rgba(255,255,255,0.9)", 1.2 * S);
+      }
+      ctx.restore();
+    }
+
+    function drawSimCanvas() {
+      if (!sim.layout || sim.initialCells.size === 0) return;
+      const S = 2;
+      const { W, H, dx, dy } = sim.layout;
+      simCanvas.width = W * S;
+      simCanvas.height = H * S;
+
+      sctx.fillStyle = "#0b1324";
+      sctx.fillRect(0, 0, W * S, H * S);
+
+      const rx = dx * 0.65 * S, ry = dy * 0.49 * S;
+      const displayCells = sim.viewingRecord ? sim.initialCells : sim.cells;
+
+      // 1) Draw all hex cells cleanly
+      for (const [k, t] of displayCells.entries()) {
+        const [cx, cy] = simCellXY(k, sim.layout, S);
+        drawHexPath(sctx, cx, cy, rx, ry);
+        if (t === "ROCK") {
+          sctx.fillStyle = "#475569";
+          sctx.fill();
+          sctx.lineWidth = 2.5 * S;
+          sctx.strokeStyle = "#1e293b";
+          sctx.stroke();
+          drawHexPath(sctx, cx, cy - 3 * S, rx * 0.72, ry * 0.68);
+          sctx.fillStyle = "#64748b";
+          sctx.fill();
+        } else if (t === "PORTAL") {
+          sctx.fillStyle = "#4c1d95";
+          sctx.fill();
+          sctx.lineWidth = 3 * S;
+          sctx.strokeStyle = "#e879f9";
+          sctx.stroke();
+          sctx.beginPath();
+          sctx.arc(cx, cy, dx * 0.25 * S, 0, Math.PI * 2);
+          sctx.strokeStyle = "#f0abfc";
+          sctx.lineWidth = 2.5 * S;
+          sctx.stroke();
+          sctx.beginPath();
+          sctx.arc(cx, cy, dx * 0.10 * S, 0, Math.PI * 2);
+          sctx.fillStyle = "#f0abfc";
+          sctx.fill();
+        } else if (t === "ICE") {
+          sctx.fillStyle = "#38bdf8";
+          sctx.fill();
+          sctx.lineWidth = 2 * S;
+          sctx.strokeStyle = "#0369a1";
+          sctx.stroke();
+        } else {
+          // SNOW
+          sctx.fillStyle = "#e8f2ff";
+          sctx.fill();
+          sctx.lineWidth = 2 * S;
+          sctx.strokeStyle = "#94a3b8";
+          sctx.stroke();
+        }
+      }
+
+      // 2) Hover preview ray or teleport landing highlights
+      if (!sim.viewingRecord) {
+        if (sim.awaitingTeleport) {
+          for (const [k, t] of sim.cells.entries()) {
+            if (t !== "SNOW") continue;
+            const [cx, cy] = simCellXY(k, sim.layout, S);
+            drawHexPath(sctx, cx, cy, rx * 0.94, ry * 0.94);
+            const isH = sim.hoverKey === k;
+            sctx.fillStyle = isH ? "rgba(217, 70, 239, 0.45)" : "rgba(250, 204, 21, 0.18)";
+            sctx.fill();
+            sctx.lineWidth = (isH ? 4 : 2.5) * S;
+            sctx.strokeStyle = isH ? "#f0abfc" : "#f59e0b";
+            sctx.stroke();
+          }
+        } else if (sim.hoverDir && sim.playerPos) {
+          const { path } = computeSimSlide(sim.playerPos, sim.hoverDir);
+          for (let i = 0; i < path.length; i++) {
+            const pk = path[i];
+            const [cx, cy] = simCellXY(pk, sim.layout, S);
+            drawHexPath(sctx, cx, cy, rx * 0.88, ry * 0.88);
+            const isEnd = i === path.length - 1;
+            sctx.fillStyle = isEnd ? "rgba(16, 185, 129, 0.38)" : "rgba(56, 189, 248, 0.28)";
+            sctx.fill();
+            sctx.lineWidth = (isEnd ? 3.5 : 2) * S;
+            sctx.strokeStyle = isEnd ? "#34d399" : "#38bdf8";
+            sctx.stroke();
+          }
+        }
+      }
+
+      // 3) Overlays: best record OR current trail + optional AI hint
+      if (sim.viewingRecord) {
+        drawSimMoveList(sctx, sim.viewingRecord.moves, sim.layout, S, false);
+      } else {
+        if (sim.showHint && sim.advisorResult && sim.advisorResult.segments) {
+          const hintMoves = sim.advisorResult.segments.map(seg => ({
+            type: "slide", step: seg.step, from: seg.from, to: seg.to
+          }));
+          drawSimMoveList(sctx, hintMoves, sim.layout, S, true);
+        }
+        if (sim.showTrail && sim.moveLog.length > 0) {
+          drawSimMoveList(sctx, sim.moveLog, sim.layout, S, false);
+        }
+      }
+
+      // 4) Player marker + 6-direction neighbor arrows
+      const pPos = sim.viewingRecord ? sim.startPos : sim.playerPos;
+      if (pPos) {
+        const [px, py] = simCellXY(pPos, sim.layout, S);
+        if (!sim.viewingRecord && !sim.awaitingTeleport && simRemainingSnow() > 0) {
+          for (const d of DIRS) {
+            const [nc, nr] = stepHex(...pPos.split(",").map(Number), d);
+            const nk = cellKey(nc, nr);
+            const nt = sim.cells.get(nk);
+            if (!nt || nt === "ROCK" || nt === "EMPTY") continue;
+            const [nx, ny] = simCellXY(nk, sim.layout, S);
+            drawArrowHead(sctx, [px, py], [nx, ny], 0.52, 7.5 * S, "rgba(56, 189, 248, 0.88)", "rgba(15, 23, 42, 0.85)", 1.1 * S);
+          }
+        }
+        const pr = Math.max(12, dx * 0.22) * S;
+        sctx.beginPath();
+        sctx.arc(px, py, pr, 0, Math.PI * 2);
+        sctx.fillStyle = "#10b981";
+        sctx.fill();
+        sctx.lineWidth = 3 * S;
+        sctx.strokeStyle = "#fff";
+        sctx.stroke();
+        sctx.fillStyle = "#fff";
+        sctx.font = `700 ${Math.round(pr * 0.95)}px "Microsoft YaHei",sans-serif`;
+        sctx.textAlign = "center";
+        sctx.textBaseline = "middle";
+        sctx.fillText("起", px, py + 0.5 * S);
+      }
+    }
+
+    function simCanvasToCell(e) {
+      if (!sim.layout) return null;
+      const rect = simCanvas.getBoundingClientRect();
+      const x = ((e.clientX - rect.left) * simCanvas.width) / (rect.width * 2);
+      const y = ((e.clientY - rect.top) * simCanvas.height) / (rect.height * 2);
+      let bestK = null, bestD = sim.layout.dx * 0.55;
+      const cA = Math.round((x - sim.layout.x0) / sim.layout.dx);
+      const rA = Math.round((y - sim.layout.y0) / sim.layout.dy);
+      for (let c = cA - 1; c <= cA + 1; c++) {
+        for (let r = rA - 1; r <= rA + 1; r++) {
+          const k = cellKey(c, r);
+          if (!sim.cells.has(k)) continue;
+          const [cx, cy] = simCellXY(k, sim.layout, 1);
+          const d = Math.hypot(x - cx, y - cy);
+          if (d < bestD) { bestD = d; bestK = k; }
+        }
+      }
+      return bestK;
+    }
+
+    function findRayDirToCell(fromKey, targetKey) {
+      if (!fromKey || !targetKey || fromKey === targetKey) return null;
+      for (const d of DIRS) {
+        const { path } = computeSimSlide(fromKey, d);
+        if (path.includes(targetKey)) return d;
+      }
+      return null;
+    }
+
+    simCanvas.addEventListener("mousemove", e => {
+      if (!sim.layout || sim.viewingRecord) return;
+      const k = simCanvasToCell(e);
+      if (sim.awaitingTeleport) {
+        const nh = (k && sim.cells.get(k) === "SNOW") ? k : null;
+        if (nh !== sim.hoverKey) { sim.hoverKey = nh; drawSimCanvas(); }
+      } else {
+        const nd = k ? findRayDirToCell(sim.playerPos, k) : null;
+        if (nd !== sim.hoverDir) { sim.hoverDir = nd; drawSimCanvas(); }
+      }
+    });
+
+    simCanvas.addEventListener("mouseleave", () => {
+      if (sim.hoverDir || sim.hoverKey) {
+        sim.hoverDir = null; sim.hoverKey = null; drawSimCanvas();
+      }
+    });
+
+    simCanvas.addEventListener("click", e => {
+      if (!sim.layout || sim.viewingRecord) return;
+      const k = simCanvasToCell(e);
+      if (!k) return;
+      if (sim.awaitingTeleport) {
+        if (sim.cells.get(k) === "SNOW") commitSimTeleport(k);
+        return;
+      }
+      const dir = findRayDirToCell(sim.playerPos, k);
+      if (dir) executeSimSlide(dir);
+    });
+
+    window.addEventListener("keydown", e => {
+      if (activeTab !== "simulator" || sim.initialCells.size === 0) return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+        e.preventDefault(); undoSimStep(); return;
+      }
+      const k = e.key.toLowerCase();
+      if (k === "r") { restartSimGame(); return; }
+      const keyMap = { arrowup: "N", w: "N", arrowdown: "S", s: "S", e: "NE", d: "SE", q: "NW", a: "SW" };
+      if (keyMap[k]) {
+        e.preventDefault();
+        executeSimSlide(keyMap[k]);
+      }
+    });
+
+    function handleSimFile(file) {
+      if (!file) return;
+      if (file.name.endsWith(".json") || file.type === "application/json") {
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            const obj = JSON.parse(reader.result);
+            const arr = obj.initialBoard || obj.cells || [];
+            const map = new Map();
+            for (const it of arr) map.set(cellKey(it.c, it.r), it.type);
+            initSimBoard(map);
+          } catch {}
+        };
+        reader.readAsText(file);
+        return;
+      }
+      if (!file.type.startsWith("image/")) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          const W = img.naturalWidth || img.width;
+          const H = img.naturalHeight || img.height;
+          const off = document.createElement("canvas");
+          off.width = W; off.height = H;
+          const octx = off.getContext("2d");
+          octx.drawImage(img, 0, 0);
+          const data = octx.getImageData(0, 0, W, H).data;
+          const { geom, lum } = detectGridGeometry(data, W, H);
+          let cells = classifyCells(data, W, H, geom, lum);
+          const refined = refineGeometryWithPortals(data, W, H, geom, cells);
+          if (refined !== geom) {
+            const cells2 = classifyCells(data, W, H, refined, lum);
+            if (cells2.size >= cells.size) cells = cells2;
+          }
+          initSimBoard(cells);
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function syncSimFromPlanner() {
+      const src = (state.initialCells && state.initialCells.size > 0) ? state.initialCells : state.cells;
+      if (src && src.size > 0) initSimBoard(src);
+    }
+
+    $("simFileInput").addEventListener("change", e => handleSimFile(e.target.files[0]));
+    const sdz = $("simDropZone");
+    sdz.addEventListener("click", () => $("simFileInput").click());
+    sdz.addEventListener("dragover", e => { e.preventDefault(); sdz.classList.add("dragover"); });
+    sdz.addEventListener("dragleave", () => sdz.classList.remove("dragover"));
+    sdz.addEventListener("drop", e => { e.preventDefault(); sdz.classList.remove("dragover"); handleSimFile(e.dataTransfer.files[0]); });
+
+    $("simSyncPlanner").addEventListener("click", syncSimFromPlanner);
+    $("simUndo").addEventListener("click", undoSimStep);
+    $("simRestart").addEventListener("click", restartSimGame);
+    $("simRandLand").addEventListener("click", () => {
+      if (!sim.awaitingTeleport) return;
+      const snows = [];
+      for (const [k, t] of sim.cells.entries()) if (t === "SNOW") snows.push(k);
+      if (snows.length) commitSimTeleport(snows[Math.floor(Math.random() * snows.length)]);
+    });
+
+    $("simTeleportMode").addEventListener("click", () => {
+      sim.teleportMode = sim.teleportMode === "manual" ? "random" : "manual";
+      const btn = $("simTeleportMode");
+      btn.classList.toggle("active", sim.teleportMode === "manual");
+      btn.textContent = sim.teleportMode === "manual" ? "🎯 传送自选落点" : "🎲 传送随机落点";
+    });
+
+    $("simShowTrail").addEventListener("change", e => { sim.showTrail = e.target.checked; drawSimCanvas(); });
+    $("simShowHint").addEventListener("change", e => { sim.showHint = e.target.checked; drawSimCanvas(); });
+    $("simToggleHintBtn").addEventListener("click", () => {
+      sim.showHint = !sim.showHint;
+      $("simShowHint").checked = sim.showHint;
+      drawSimCanvas();
+    });
+    $("simAdvisorToggle").addEventListener("change", e => {
+      sim.advisorOn = e.target.checked;
+      if (sim.advisorOn) scheduleSimAdvisor();
+      else { sim.advisorResult = null; $("simAdvisorSummary").textContent = "已关闭实时推荐，自由探索模式。"; updateSimAdvisorUI(); drawSimCanvas(); }
+    });
+    $("simAutoStep").addEventListener("click", () => {
+      if (sim.advisorResult && sim.advisorResult.segments && sim.advisorResult.segments.length > 0) {
+        executeSimSlide(sim.advisorResult.segments[0].dir);
+      }
+    });
+    $("simShowBest").addEventListener("click", () => {
+      if (sim.viewingRecord) { sim.viewingRecord = null; }
+      else {
+        const recs = getLevelRecords(sim.boardSig);
+        if (recs.length) sim.viewingRecord = recs[0];
+      }
+      updateSimUI();
+      drawSimCanvas();
+    });
+    $("simExportBest").addEventListener("click", () => {
+      const recs = getLevelRecords(sim.boardSig);
+      if (recs.length) exportSimRecordJson(recs[0]);
+    });
+    $("simClearRecords").addEventListener("click", () => {
+      saveLevelRecords(sim.boardSig, []);
+      sim.viewingRecord = null;
+      updateSimUI();
+      drawSimCanvas();
+    });
+  })();
+  </script>
+</body>
+</html>
