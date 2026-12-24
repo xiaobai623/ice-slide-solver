@@ -2231,111 +2231,224 @@
 
       function solveExactEndgameMdp(g) {
         const n = g.nSnow;
-        if (n <= 0 || n > 10) return null;
+        if (n <= 0 || n > 16) return null;
+        const tMdp = performance.now();
         const { allNonPortal, allAdj, snowList, snowToAllId, stops } = g;
-        const numU = allNonPortal.length;
-        const numM = 1 << n;
         const startAllUid = allNonPortal.indexOf(stops[0]);
         if (startAllUid < 0) return null;
 
-        const V = Array.from({ length: numM }, () => new Float64Array(numU).fill(1e9));
-        const pol = Array.from({ length: numM }, () => new Array(numU).fill(null));
-        V[0].fill(0.0);
+        // 1. Reachable Stop-Node Reduction (exact): only cells reachable from {start} U snowList
+        const activeMap = new Int16Array(allNonPortal.length).fill(-1);
+        const activeList = [];
+        const addAct = (allU) => {
+          if (activeMap[allU] === -1) {
+            activeMap[allU] = activeList.length;
+            activeList.push(allU);
+          }
+        };
+        addAct(startAllUid);
+        for (let i = 0; i < n; i++) addAct(snowToAllId[i]);
+        for (let qi = 0; qi < activeList.length; qi++) {
+          const edges = allAdj[activeList[qi]];
+          for (let ei = 0; ei < edges.length; ei++) {
+            const vid = edges[ei].vid;
+            if (vid !== -1) addAct(vid);
+          }
+        }
+        const numU = activeList.length;
+        const numM = 1 << n;
+        if (numM * numU > 3500000) return null;
 
-        const masks = [];
-        for (let m = 1; m < numM; m++) masks.push(m);
-        masks.sort((a, b) => popcnt32(a) - popcnt32(b));
+        const startU = activeMap[startAllUid];
+        const snowToU = new Int16Array(n);
+        for (let i = 0; i < n; i++) snowToU[i] = activeMap[snowToAllId[i]];
+        const maskAll = numM - 1;
 
-        // Reverse zero-clear edges for Bellman-Ford / Dijkstra relaxation inside fixed mask M
-        for (const M of masks) {
-          const vm = V[M];
-          const pm = pol[M];
+        // 2. Flatten edges: Pass 1 (portal or snow-clearing) + Reverse non-portal edges for SPFA
+        const cpOff = new Int32Array(numU + 1);
+        const revDeg = new Int32Array(numU);
+        let totCp = 0, totNp = 0;
+        for (let u = 0; u < numU; u++) {
+          cpOff[u] = totCp;
+          const edges = allAdj[activeList[u]];
+          for (let ei = 0; ei < edges.length; ei++) {
+            const e = edges[ei];
+            const cm = e.lo & maskAll;
+            if (e.vid === -1 || cm !== 0) totCp++;
+            if (e.vid !== -1) {
+              totNp++;
+              revDeg[activeMap[e.vid]]++;
+            }
+          }
+        }
+        cpOff[numU] = totCp;
+
+        const cpVid = new Int16Array(totCp);
+        const cpCm = new Int32Array(totCp);
+        const cpIdx = new Int8Array(totCp);
+        const revOff = new Int32Array(numU + 1);
+        for (let v = 0; v < numU; v++) revOff[v + 1] = revOff[v] + revDeg[v];
+        const revCur = revOff.slice();
+        const revFrom = new Int16Array(totNp);
+        const revCm = new Int32Array(totNp);
+        const revIdx = new Int8Array(totNp);
+
+        let ci = 0;
+        for (let u = 0; u < numU; u++) {
+          const edges = allAdj[activeList[u]];
+          for (let ei = 0; ei < edges.length; ei++) {
+            const e = edges[ei];
+            const cm = e.lo & maskAll;
+            const vid = e.vid === -1 ? -1 : activeMap[e.vid];
+            if (vid === -1 || cm !== 0) {
+              cpVid[ci] = vid;
+              cpCm[ci] = cm;
+              cpIdx[ci] = ei;
+              ci++;
+            }
+            if (vid !== -1) {
+              const rp = revCur[vid]++;
+              revFrom[rp] = u;
+              revCm[rp] = cm;
+              revIdx[rp] = ei;
+            }
+          }
+        }
+
+        // 3. Bucket-sort masks by popcount in O(2^n)
+        const popCnt = new Int32Array(n + 1);
+        for (let m = 1; m < numM; m++) popCnt[popcnt32(m)]++;
+        const popOff = new Int32Array(n + 2);
+        for (let pc = 1; pc <= n; pc++) popOff[pc + 1] = popOff[pc] + popCnt[pc];
+        const popCur = popOff.slice();
+        const maskOrder = new Int32Array(numM - 1);
+        for (let m = 1; m < numM; m++) {
+          const pc = popcnt32(m);
+          maskOrder[popCur[pc]++] = m;
+        }
+
+        // 4. Flat TypedArray DP + O(1) portalE cache + Reverse-Edge SPFA
+        const V = new Float64Array(numM * numU);
+        V.fill(1e9, numU);
+        const pol = new Int8Array(numM * numU).fill(-1);
+        const portalE = new Float64Array(numM).fill(-1);
+        portalE[0] = 0.0;
+
+        let qCap = 1;
+        while (qCap <= numU) qCap <<= 1;
+        const qMask = qCap - 1;
+        const q = new Int16Array(qCap);
+        const inQ = new Uint8Array(numU);
+
+        for (let mi = 0; mi < maskOrder.length; mi++) {
+          const M = maskOrder[mi];
+          const base = M * numU;
+          let qHead = 0, qTail = 0;
+
           for (let u = 0; u < numU; u++) {
-            let bestC = 1e9;
-            let bestE = null;
-            for (const e of allAdj[u]) {
-              const cm = e.lo & (numM - 1);
-              const nM = M & (~cm);
-              if (e.vid === -1) {
-                let c = 1.0;
-                if (nM !== 0) {
-                  let sumV = 0, cnt = 0;
-                  for (let i = 0; i < n; i++) {
-                    if (nM & (1 << i)) {
-                      sumV += V[nM ^ (1 << i)][snowToAllId[i]];
-                      cnt++;
-                    }
+            let bestC = 1e9, bestEi = -1;
+            for (let k = cpOff[u], ke = cpOff[u + 1]; k < ke; k++) {
+              const nM = M & (~cpCm[k]);
+              const vid = cpVid[k];
+              if (vid === -1) {
+                let pe = portalE[nM];
+                if (pe < 0) {
+                  let sumV = 0, cnt = 0, t = nM;
+                  while (t) {
+                    const lsb = t & -t;
+                    const bit = 31 - Math.clz32(lsb);
+                    sumV += V[(nM ^ lsb) * numU + snowToU[bit]];
+                    cnt++;
+                    t ^= lsb;
                   }
-                  c += sumV / cnt;
+                  pe = cnt > 0 ? sumV / cnt : 0.0;
+                  portalE[nM] = pe;
                 }
-                if (c < bestC) { bestC = c; bestE = e; }
+                const c = 1.0 + pe;
+                if (c < bestC) { bestC = c; bestEi = cpIdx[k]; }
               } else if (nM !== M) {
-                const c = 1.0 + V[nM][e.vid];
-                if (c < bestC) { bestC = c; bestE = e; }
+                const c = 1.0 + V[nM * numU + vid];
+                if (c < bestC) { bestC = c; bestEi = cpIdx[k]; }
               }
             }
-            if (bestC < 1e9) { vm[u] = bestC; pm[u] = bestE; }
+            if (bestC < 1e9) {
+              V[base + u] = bestC;
+              pol[base + u] = bestEi;
+              q[qTail] = u;
+              qTail = (qTail + 1) & qMask;
+              inQ[u] = 1;
+            }
           }
-          // Relax zero-clear non-portal transitions (at most numU rounds; typically 2-4 rounds)
-          let changed = true;
-          for (let iter = 0; iter < numU && changed; iter++) {
-            changed = false;
-            for (let u = 0; u < numU; u++) {
-              for (const e of allAdj[u]) {
-                if (e.vid === -1) continue;
-                const cm = e.lo & (numM - 1);
-                if ((M & cm) !== 0) continue;
-                const c = 1.0 + vm[e.vid];
-                if (c < vm[u] - 1e-9) {
-                  vm[u] = c;
-                  pm[u] = e;
-                  changed = true;
+
+          while (qHead !== qTail) {
+            const v = q[qHead];
+            qHead = (qHead + 1) & qMask;
+            inQ[v] = 0;
+            const cand = V[base + v] + 1.0;
+            for (let k = revOff[v], ke = revOff[v + 1]; k < ke; k++) {
+              if ((M & revCm[k]) !== 0) continue;
+              const u = revFrom[k];
+              if (cand < V[base + u] - 1e-9) {
+                V[base + u] = cand;
+                pol[base + u] = revIdx[k];
+                if (!inQ[u]) {
+                  inQ[u] = 1;
+                  q[qTail] = u;
+                  qTail = (qTail + 1) & qMask;
                 }
               }
             }
           }
         }
 
-        const M_all = numM - 1;
-        if (!pol[M_all][startAllUid] || V[M_all][startAllUid] >= 1e8) return null;
+        const startState = maskAll * numU + startU;
+        if (pol[startState] < 0 || V[startState] >= 1e8) return null;
 
-        // Compute exact best-case and worst-case bounds of the optimal policy pol
-        const bCache = new Map();
-        const wCache = new Map();
+        // 5. Compute exact best-case and worst-case bounds of the optimal policy pol
+        const bCache = new Int8Array(numM * numU).fill(-1);
+        const wCache = new Int8Array(numM * numU).fill(-1);
         function evalBounds(M, u, depthGuard = 0) {
           if (M === 0) return [0, 0];
           if (depthGuard > 40) return [0, 40];
           const k = M * numU + u;
-          if (bCache.has(k)) return [bCache.get(k), wCache.get(k)];
-          const e = pol[M][u];
-          if (!e) return [99, 99];
-          const cm = e.lo & (numM - 1);
+          const cb = bCache[k];
+          if (cb >= 0) return [cb, wCache[k]];
+          if (cb === -2) return [0, 40];
+          const ei = pol[k];
+          if (ei < 0) return [99, 99];
+          bCache[k] = -2;
+          const e = allAdj[activeList[u]][ei];
+          const cm = e.lo & maskAll;
           const nM = M & (~cm);
           let b = 99, w = 0;
           if (e.vid === -1) {
             if (nM === 0) { b = 1; w = 1; }
             else {
-              for (let i = 0; i < n; i++) {
-                if (nM & (1 << i)) {
-                  const [sb, sw] = evalBounds(nM ^ (1 << i), snowToAllId[i], 0);
-                  if (1 + sb < b) b = 1 + sb;
-                  if (1 + sw > w) w = 1 + sw;
-                }
+              let t = nM;
+              while (t) {
+                const lsb = t & -t;
+                const bit = 31 - Math.clz32(lsb);
+                const [sb, sw] = evalBounds(nM ^ lsb, snowToU[bit], 0);
+                if (1 + sb < b) b = 1 + sb;
+                if (1 + sw > w) w = 1 + sw;
+                t ^= lsb;
               }
             }
           } else {
-            const [sb, sw] = evalBounds(nM, e.vid, nM === M ? depthGuard + 1 : 0);
+            const [sb, sw] = evalBounds(nM, activeMap[e.vid], nM === M ? depthGuard + 1 : 0);
             b = 1 + sb; w = 1 + sw;
           }
-          bCache.set(k, b); wCache.set(k, w);
+          if (b > 127) b = 127;
+          if (w > 127) w = 127;
+          bCache[k] = b; wCache[k] = w;
           return [b, w];
         }
-        const [bestBnd, worstBnd] = evalBounds(M_all, startAllUid, 0);
+        const [bestBnd, worstBnd] = evalBounds(maskAll, startU, 0);
 
-        // Trace deterministic prefix from (M_all, startAllUid) until win or first portal
+        // 6. Trace deterministic prefix from (maskAll, startU) until win or first portal
         const segments = [];
-        let curU = startAllUid;
-        let curM = M_all;
+        let curU = startU;
+        let curM = maskAll;
         let ut = 0;
         let prevD = -1;
         let portalPos = null;
@@ -2343,15 +2456,15 @@
         let guard = 0;
 
         while (curM !== 0 && guard++ < 40) {
-          const e = pol[curM][curU];
-          if (!e) break;
+          const ei = pol[curM * numU + curU];
+          if (ei < 0) break;
+          const e = allAdj[activeList[curU]][ei];
           if (prevD >= 0 && e.dir === OPP_IDX[prevD]) ut++;
           prevD = e.dir;
-          const cm = e.lo & (numM - 1);
+          const cm = e.lo & maskAll;
           const nM = curM & (~cm);
           let effPath = e.path;
           if (nM === 0) {
-            // Trim path to last newly cleared tile
             let got = 0;
             effPath = [];
             for (const pk of e.path) {
@@ -2366,7 +2479,7 @@
           segments.push({
             step: segments.length + 1,
             dir: DIRS[e.dir],
-            from: allNonPortal[curU],
+            from: allNonPortal[activeList[curU]],
             to: effPath[effPath.length - 1],
             path: effPath
           });
@@ -2376,12 +2489,14 @@
             portalPos = e.portalPos;
             break;
           }
-          curU = e.vid;
+          curU = activeMap[e.vid];
         }
 
-        const expTotal = +V[M_all][startAllUid].toFixed(2);
+        const expTotal = +V[startState].toFixed(2);
         const remCnt = popcnt32(curM);
         const clearedSoFar = n - remCnt;
+        const mdpMs = +(performance.now() - tMdp).toFixed(1);
+        const mdpMeta = { nSnow: n, activeU: numU, origU: allNonPortal.length, states: numM * numU, mdpMs };
 
         if (curM === 0) {
           return {
@@ -2396,6 +2511,7 @@
             totalSnow: n,
             expectedTotal: expTotal,
             exactBounds: { best: bestBnd, worst: worstBnd },
+            mdpMeta,
             portalEndgame: null,
             isExact: true,
             isStaged: false
@@ -2416,6 +2532,7 @@
             totalSnow: n,
             expectedTotal: expTotal,
             exactBounds: { best: bestBnd, worst: worstBnd },
+            mdpMeta,
             portalEndgame: { type: "rem1", portal: portalPos, land: snowList[i0] },
             isExact: true,
             isStaged: false
@@ -2436,6 +2553,7 @@
           efficiency: +(clearedSoFar / segments.length).toFixed(2),
           expectedTotal: expTotal,
           exactBounds: { best: bestBnd, worst: worstBnd },
+          mdpMeta,
           portalEndgame: { type: "staged", portal: portalPos, isExactMdp: true, remainingAfterPortal: remCnt },
           isExact: true,
           isStaged: true
@@ -2453,7 +2571,7 @@
         let res;
         if (g.nSnow <= 64) {
           const canSingle = usePortalEndgame ? g.canFullWithPortal : g.canFullNoPortal;
-          const mdpRes = (usePortalEndgame && g.nSnow <= 10) ? solveExactEndgameMdp(g) : null;
+          const mdpRes = (usePortalEndgame && g.nSnow <= 16) ? solveExactEndgameMdp(g) : null;
           let singleRes = null;
           if (canSingle) {
             singleRes = mode === "min_revisits"
@@ -3346,7 +3464,7 @@
         const mc = res.rolloutStats;
         const isMdpBanner = res.solverType === "exact_mdp" || opts.some(o => o.solverType === "exact_mdp");
         const bannerTitle = isMdpBanner
-          ? `🧠 <strong>残局精确 MDP</strong>（≤10格支持连环传送，数学严格期望最优）：`
+          ? `🧠 <strong>残局精确 MDP</strong>（≤16格支持连环传送，数学严格期望最优）：`
           : `🌀 <strong>分段模式</strong>：已用蒙特卡洛 Rollout 评估各帕累托方案的<strong>整局期望步数</strong>（可点击切换）：`;
         stepsHtml += `<div style="margin-bottom:8px; padding:7px 10px; border-radius:8px; background:rgba(56,189,248,0.12); border:1px solid rgba(56,189,248,0.35); color:#bae6fd; font-size:12px;">
           ${bannerTitle}
@@ -3360,7 +3478,7 @@
               return `<button type="button" class="brush-btn ${idx === selIdx ? "active" : ""}" data-opt-idx="${idx}" style="font-size:11.5px;">${label}</button>`;
             }).join("")}
           </div>
-          ${res.exactBounds ? `<div style="margin-top:6px; color:#e0f2fe; font-size:11.5px;">🎯 精确 MDP 计算：本段起严格期望 <strong>${res.expectedTotal}</strong> 步（最好 <strong>${res.exactBounds.best}</strong> ~ 最坏保底 <strong>${res.exactBounds.worst}</strong> 步）</div>` : ""}
+          ${res.exactBounds ? `<div style="margin-top:6px; color:#e0f2fe; font-size:11.5px;">🎯 精确 MDP 计算：本段起严格期望 <strong>${res.expectedTotal}</strong> 步（最好 <strong>${res.exactBounds.best}</strong> ~ 最坏保底 <strong>${res.exactBounds.worst}</strong> 步）${res.mdpMeta ? ` · 状态 ${res.mdpMeta.states.toLocaleString()} / ${res.mdpMeta.mdpMs}ms` : ""}</div>` : ""}
           ${mc ? `<div style="margin-top:6px; color:#e0f2fe; font-size:11.5px;">🎲 蒙特卡洛 ${mc.rolloutCount} 局模拟：本段起预计再走 <strong>${mc.expectedTotal}</strong> 步（中位数 ${mc.medianTotal} 步，最好 ${mc.bestTotal} ~ 最坏 ${mc.worstTotal} 步）</div>` : ""}
         </div>`;
       }
