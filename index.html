@@ -2011,15 +2011,19 @@
         return slides;
       }
 
-      function evaluateOptionRollouts64(g, baseSlides, clearedLo, clearedHi, N = 240) {
+      function evaluateOptionRollouts64(g, baseSlides, clearedLo, clearedHi, N = 400) {
         const remLo0 = (g.targetLo & (~clearedLo)) >>> 0;
         const remHi0 = (g.targetHi & (~clearedHi)) >>> 0;
         const remBits = findUnsetIndices(remLo0, remHi0, 0, 0);
         if (remBits.length === 0) {
-          return { expectedTotal: baseSlides, medianTotal: baseSlides, bestTotal: baseSlides, p90Total: baseSlides, worstTotal: baseSlides, rolloutCount: 1 };
+          return {
+            expectedTotal: baseSlides, medianTotal: baseSlides, bestTotal: baseSlides, p90Total: baseSlides, worstTotal: baseSlides, rolloutCount: 1,
+            stepDist: { isExact: true, top3: [{ steps: baseSlides, prob: 1, pct: 100 }], sampleCount: 1, totalOutcomes: 1 }
+          };
         }
         const rng = mulberry32(12345);
         const totals = new Int32Array(N);
+        const freq = new Map();
         let sum = 0;
         for (let k = 0; k < N; k++) {
           const chosen = remBits[k % remBits.length];
@@ -2030,15 +2034,28 @@
           const tot = baseSlides + fastRolloutRemaining64(g, uAfter, rLo, rHi, rng);
           totals[k] = tot;
           sum += tot;
+          freq.set(tot, (freq.get(tot) || 0) + 1);
         }
         totals.sort();
+        const sortedFreq = Array.from(freq.entries()).sort((a, b) => (b[1] - a[1]) || (a[0] - b[0]));
+        const stepDist = {
+          isExact: false,
+          top3: sortedFreq.slice(0, 3).map(([steps, cnt]) => ({
+            steps,
+            prob: +(cnt / N).toFixed(6),
+            pct: +((cnt / N) * 100).toFixed(1)
+          })),
+          sampleCount: N,
+          totalOutcomes: freq.size
+        };
         return {
           expectedTotal: +(sum / N).toFixed(2),
           medianTotal: totals[N >> 1],
           bestTotal: totals[0],
           p90Total: totals[Math.floor(N * 0.9)],
           worstTotal: totals[N - 1],
-          rolloutCount: N
+          rolloutCount: N,
+          stepDist
         };
       }
 
@@ -2154,7 +2171,7 @@
           }));
           const totalSteps = segments.reduce((s, x) => s + x.path.length, 0);
           const eff = +(item.cleared / segments.length).toFixed(2);
-          const mc = evaluateOptionRollouts64(g, segments.length, item.cLo, item.cHi, 240);
+          const mc = evaluateOptionRollouts64(g, segments.length, item.cLo, item.cHi, 400);
           return {
             tag: "📌 均衡方案",
             segments,
@@ -2167,6 +2184,7 @@
             efficiency: eff,
             expectedTotal: mc.expectedTotal,
             rolloutStats: mc,
+            stepDist: mc.stepDist,
             portalEndgame: { type: "staged", portal: item.edge.portalPos },
             isExact: true,
             isStaged: true
@@ -2404,46 +2422,81 @@
         const startState = maskAll * numU + startU;
         if (pol[startState] < 0 || V[startState] >= 1e8) return null;
 
-        // 5. Compute exact best-case and worst-case bounds of the optimal policy pol
-        const bCache = new Int8Array(numM * numU).fill(-1);
-        const wCache = new Int8Array(numM * numU).fill(-1);
-        function evalBounds(M, u, depthGuard = 0) {
-          if (M === 0) return [0, 0];
-          if (depthGuard > 40) return [0, 40];
+        // 5. Compute exact step distribution & bounds of the optimal policy pol
+        const UNIT_DIST = Float64Array.of(1.0);
+        const distCache = new Map();
+        function evalDist(M, u, depthGuard = 0) {
+          if (M === 0) return { minK: 0, probs: UNIT_DIST };
+          if (depthGuard > 40) return { minK: 40, probs: UNIT_DIST };
           const k = M * numU + u;
-          const cb = bCache[k];
-          if (cb >= 0) return [cb, wCache[k]];
-          if (cb === -2) return [0, 40];
+          if (distCache.has(k)) {
+            const cached = distCache.get(k);
+            return cached === null ? { minK: 40, probs: UNIT_DIST } : cached;
+          }
           const ei = pol[k];
-          if (ei < 0) return [99, 99];
-          bCache[k] = -2;
+          if (ei < 0) return { minK: 99, probs: UNIT_DIST };
+          distCache.set(k, null);
           const e = allAdj[activeList[u]][ei];
           const cm = e.lo & maskAll;
           const nM = M & (~cm);
-          let b = 99, w = 0;
+          let resDist;
           if (e.vid === -1) {
-            if (nM === 0) { b = 1; w = 1; }
-            else {
+            if (nM === 0) {
+              resDist = { minK: 1, probs: UNIT_DIST };
+            } else {
+              const subs = [];
+              let minK = 1e9, maxK = -1;
               let t = nM;
               while (t) {
                 const lsb = t & -t;
                 const bit = 31 - Math.clz32(lsb);
-                const [sb, sw] = evalBounds(nM ^ lsb, snowToU[bit], 0);
-                if (1 + sb < b) b = 1 + sb;
-                if (1 + sw > w) w = 1 + sw;
+                const sub = evalDist(nM ^ lsb, snowToU[bit], 0);
+                subs.push(sub);
+                if (sub.minK + 1 < minK) minK = sub.minK + 1;
+                const subMax = sub.minK + sub.probs.length;
+                if (subMax > maxK) maxK = subMax;
                 t ^= lsb;
               }
+              const probs = new Float64Array(maxK - minK + 1);
+              const invCnt = 1.0 / subs.length;
+              for (let si = 0; si < subs.length; si++) {
+                const sub = subs[si];
+                const off = sub.minK + 1 - minK;
+                for (let d = 0; d < sub.probs.length; d++) {
+                  probs[off + d] += sub.probs[d] * invCnt;
+                }
+              }
+              resDist = { minK, probs };
             }
           } else {
-            const [sb, sw] = evalBounds(nM, activeMap[e.vid], nM === M ? depthGuard + 1 : 0);
-            b = 1 + sb; w = 1 + sw;
+            const sub = evalDist(nM, activeMap[e.vid], nM === M ? depthGuard + 1 : 0);
+            resDist = { minK: sub.minK + 1, probs: sub.probs };
           }
-          if (b > 127) b = 127;
-          if (w > 127) w = 127;
-          bCache[k] = b; wCache[k] = w;
-          return [b, w];
+          distCache.set(k, resDist);
+          return resDist;
         }
-        const [bestBnd, worstBnd] = evalBounds(maskAll, startU, 0);
+        const rootDist = evalDist(maskAll, startU, 0);
+        const outcomes = [];
+        let bestBnd = 99, worstBnd = 0;
+        for (let d = 0; d < rootDist.probs.length; d++) {
+          const p = rootDist.probs[d];
+          if (p > 1e-9) {
+            const k = rootDist.minK + d;
+            if (k < bestBnd) bestBnd = k;
+            if (k > worstBnd) worstBnd = k;
+            outcomes.push({ steps: k, prob: p });
+          }
+        }
+        outcomes.sort((a, b) => (b.prob - a.prob) || (a.steps - b.steps));
+        const stepDist = {
+          isExact: true,
+          top3: outcomes.slice(0, 3).map(o => ({
+            steps: o.steps,
+            prob: +o.prob.toFixed(6),
+            pct: +(o.prob * 100).toFixed(1)
+          })),
+          totalOutcomes: outcomes.length
+        };
 
         // 6. Trace deterministic prefix from (maskAll, startU) until win or first portal
         const segments = [];
@@ -2511,6 +2564,7 @@
             totalSnow: n,
             expectedTotal: expTotal,
             exactBounds: { best: bestBnd, worst: worstBnd },
+            stepDist,
             mdpMeta,
             portalEndgame: null,
             isExact: true,
@@ -2532,6 +2586,7 @@
             totalSnow: n,
             expectedTotal: expTotal,
             exactBounds: { best: bestBnd, worst: worstBnd },
+            stepDist,
             mdpMeta,
             portalEndgame: { type: "rem1", portal: portalPos, land: snowList[i0] },
             isExact: true,
@@ -2553,6 +2608,7 @@
           efficiency: +(clearedSoFar / segments.length).toFixed(2),
           expectedTotal: expTotal,
           exactBounds: { best: bestBnd, worst: worstBnd },
+          stepDist,
           mdpMeta,
           portalEndgame: { type: "staged", portal: portalPos, isExactMdp: true, remainingAfterPortal: remCnt },
           isExact: true,
@@ -3319,6 +3375,21 @@
       return sigItems.join("|");
     }
 
+    function formatTop3StepProbsHtml(stepDist, baseOffset = 0) {
+      if (!stepDist || !stepDist.top3 || stepDist.top3.length === 0) return "";
+      if (stepDist.top3.length === 1 && stepDist.top3[0].pct >= 99.9) {
+        return `📊 预计总步数：<strong>${baseOffset + stepDist.top3[0].steps}步</strong> (100% 确定)`;
+      }
+      const label = stepDist.isExact ? "精确概率" : `${stepDist.sampleCount}局模拟`;
+      const items = stepDist.top3.map((o, idx) => {
+        const tot = baseOffset + o.steps;
+        return idx === 0
+          ? `<strong style="color:#38bdf8;">${tot}步 (${o.pct}%)</strong>`
+          : `<span>${tot}步 (${o.pct}%)</span>`;
+      }).join(" · ");
+      return `📊 最可能总步数 Top ${stepDist.top3.length}（${label}）：${items}`;
+    }
+
     function updateSessionUI() {
       const s = state.session;
       const res = state.result;
@@ -3346,6 +3417,10 @@
       } else {
         $("stageTrail").classList.add("hidden");
         $("stageTrail").innerHTML = "";
+      }
+      const distEl = $("plannerStepDistLine");
+      if (distEl && res && res.stepDist) {
+        distEl.innerHTML = formatTop3StepProbsHtml(res.stepDist, s.spentSlides);
       }
     }
 
@@ -3480,6 +3555,7 @@
           </div>
           ${res.exactBounds ? `<div style="margin-top:6px; color:#e0f2fe; font-size:11.5px;">🎯 精确 MDP 计算：本段起严格期望 <strong>${res.expectedTotal}</strong> 步（最好 <strong>${res.exactBounds.best}</strong> ~ 最坏保底 <strong>${res.exactBounds.worst}</strong> 步）${res.mdpMeta ? ` · 状态 ${res.mdpMeta.states.toLocaleString()} / ${res.mdpMeta.mdpMs}ms` : ""}</div>` : ""}
           ${mc ? `<div style="margin-top:6px; color:#e0f2fe; font-size:11.5px;">🎲 蒙特卡洛 ${mc.rolloutCount} 局模拟：本段起预计再走 <strong>${mc.expectedTotal}</strong> 步（中位数 ${mc.medianTotal} 步，最好 ${mc.bestTotal} ~ 最坏 ${mc.worstTotal} 步）</div>` : ""}
+          ${res.stepDist ? `<div id="plannerStepDistLine" style="margin-top:5px; color:#f0f9ff; font-size:11.5px;">${formatTop3StepProbsHtml(res.stepDist, state.session.spentSlides)}</div>` : ""}
         </div>`;
       }
       stepsHtml += res.segments
@@ -4342,7 +4418,10 @@
       const nextDir = DIR_CN[ar.segments[0].dir];
       const remExp = ar.expectedTotal !== undefined ? `预计剩余 ~${ar.expectedTotal} 步` : `预计剩余 ${ar.totalSlides} 步`;
       const tag = ar.solverType === "exact_mdp" ? "精确 MDP" : (ar.isStaged ? "分段期望最优" : "单段确定全清");
-      $("simAdvisorSummary").innerHTML = `推荐下一步：【<strong style="color:#38bdf8;">${nextDir}</strong>】 · ${tag} · <strong>${remExp}</strong>`;
+      const distHtml = ar.stepDist
+        ? formatTop3StepProbsHtml(ar.stepDist, sim.slides)
+        : `📊 预计总步数：<strong>${sim.slides + ar.totalSlides}步</strong> (100% 确定)`;
+      $("simAdvisorSummary").innerHTML = `推荐下一步：【<strong style="color:#38bdf8;">${nextDir}</strong>】 · ${tag} · <strong>${remExp}</strong><div style="margin-top:4px; font-size:11.5px; color:#e0f2fe;">${distHtml}</div>`;
       $("simAdvisorSteps").innerHTML = ar.segments
         .slice(0, 14)
         .map(s => `<span class="step-chip"><strong>${s.step}.</strong> ${DIR_CN[s.dir]}</span>`)
