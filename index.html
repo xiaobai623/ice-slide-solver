@@ -681,7 +681,9 @@
           <div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:8px;">
             <button id="simAutoStep" class="btn btn-primary" style="padding:5px 11px; font-size:12px;" disabled>按推荐走 1 步</button>
             <button id="simToggleHintBtn" class="btn" style="padding:5px 11px; font-size:12px;" disabled>在棋盘高亮推荐路线</button>
+            <button id="simBenchBtn" class="btn" style="padding:5px 11px; font-size:12px;" disabled title="按当前局面随机连跑100局（残局≤14格直接算精确数学期望），验证提前进传送门是否更省步数">🧪 随机连跑100局测均值</button>
           </div>
+          <div id="simBenchResult" class="hidden" style="margin-top:8px; padding:7px 9px; border-radius:8px; background:rgba(168,85,247,0.12); border:1px solid rgba(168,85,247,0.35); color:#f3e8ff; font-size:11.5px;"></div>
           <div id="simAdvisorSteps" style="margin-top:8px;"></div>
         </div>
       </div>
@@ -1937,6 +1939,7 @@
         let slides = 0;
 
         while ((remLo !== 0 || remHi !== 0) && slides < 80) {
+          const curRemCnt = popcnt32(remLo) + popcnt32(remHi);
           let bestWin = 99;
           let bestNpSc = -1, bestNpCnt = 0, bestNpSl = 0, bestNpUid = -1, bestNpRL = 0, bestNpRH = 0;
           let bestPoSc = -1, bestPoCnt = 0, bestPoSl = 0, bestPoRL = 0, bestPoRH = 0;
@@ -1967,7 +1970,8 @@
                   if (nd < bestWin) bestWin = nd;
                   continue;
                 }
-                const sc = (cnt + 1.0) / nd;
+                const portalBonus = remCnt <= 8 ? 1.6 : (remCnt <= 16 ? 1.25 : 1.1);
+                const sc = (cnt + portalBonus) / nd;
                 if (sc > bestPoSc || (sc === bestPoSc && cnt > bestPoCnt)) {
                   bestPoSc = sc; bestPoCnt = cnt; bestPoSl = nd; bestPoRL = nremLo; bestPoRH = nremHi;
                 }
@@ -1990,7 +1994,7 @@
           }
 
           if (bestWin < 99) return slides + bestWin;
-          if (bestNpUid !== -1 && (bestPoSl === 0 || bestNpSc >= bestPoSc * 0.85)) {
+          if (bestNpUid !== -1 && (bestPoSl === 0 || (curRemCnt > 16 ? bestNpSc >= bestPoSc : bestNpSc > bestPoSc))) {
             slides += bestNpSl;
             uid = bestNpUid;
             remLo = bestNpRL;
@@ -2011,9 +2015,309 @@
         return slides;
       }
 
+      function evaluatePortalSubMdp(g, baseSlides, remLo, remHi, maxStates = 500000) {
+        const remBits = findUnsetIndices(remLo, remHi, 0, 0);
+        const r = remBits.length;
+        if (r === 0) {
+          return {
+            expectedTotal: baseSlides, medianTotal: baseSlides, bestTotal: baseSlides, p90Total: baseSlides, worstTotal: baseSlides, rolloutCount: 1,
+            isExactSubMdp: true,
+            stepDist: { isExact: true, top3: [{ steps: baseSlides, prob: 1, pct: 100 }], totalOutcomes: 1 }
+          };
+        }
+        if (r > 14 || !g.allAdj || !g.snowToAllId) return null;
+
+        const origToSub = new Int8Array(g.nSnow).fill(-1);
+        for (let i = 0; i < r; i++) origToSub[remBits[i]] = i;
+
+        const activeMap = new Int16Array(g.allNonPortal.length).fill(-1);
+        const activeList = [];
+        const addAct = (allU) => {
+          if (activeMap[allU] === -1) {
+            activeMap[allU] = activeList.length;
+            activeList.push(allU);
+          }
+        };
+        for (let i = 0; i < r; i++) addAct(g.snowToAllId[remBits[i]]);
+        for (let qi = 0; qi < activeList.length; qi++) {
+          const edges = g.allAdj[activeList[qi]];
+          for (let ei = 0; ei < edges.length; ei++) {
+            const vid = edges[ei].vid;
+            if (vid !== -1) addAct(vid);
+          }
+        }
+        const numU = activeList.length;
+        const numM = 1 << r;
+        if (numM * numU > maxStates) return null;
+
+        const snowToU = new Int16Array(r);
+        for (let i = 0; i < r; i++) snowToU[i] = activeMap[g.snowToAllId[remBits[i]]];
+
+        const mapSubMask = (lo, hi) => {
+          let cm = 0;
+          let t = (lo & g.targetLo) >>> 0;
+          while (t) {
+            const lsb = t & -t;
+            const sub = origToSub[31 - Math.clz32(lsb)];
+            if (sub >= 0) cm |= (1 << sub);
+            t ^= lsb;
+          }
+          t = (hi & g.targetHi) >>> 0;
+          while (t) {
+            const lsb = t & -t;
+            const sub = origToSub[32 + (31 - Math.clz32(lsb))];
+            if (sub >= 0) cm |= (1 << sub);
+            t ^= lsb;
+          }
+          return cm;
+        };
+
+        const cpOff = new Int32Array(numU + 1);
+        const revDeg = new Int32Array(numU);
+        let totCp = 0, totNp = 0;
+        const subCms = Array.from({ length: numU }, (_, u) => {
+          const edges = g.allAdj[activeList[u]];
+          const arr = new Int32Array(edges.length);
+          for (let ei = 0; ei < edges.length; ei++) {
+            const e = edges[ei];
+            const cm = mapSubMask(e.lo, e.hi);
+            arr[ei] = cm;
+            if (e.vid === -1 || cm !== 0) totCp++;
+            if (e.vid !== -1) {
+              totNp++;
+              revDeg[activeMap[e.vid]]++;
+            }
+          }
+          return arr;
+        });
+
+        const cpVid = new Int16Array(totCp);
+        const cpCm = new Int32Array(totCp);
+        const cpIdx = new Int8Array(totCp);
+        const revOff = new Int32Array(numU + 1);
+        for (let v = 0; v < numU; v++) revOff[v + 1] = revOff[v] + revDeg[v];
+        const revCur = revOff.slice();
+        const revFrom = new Int16Array(totNp);
+        const revCm = new Int32Array(totNp);
+        const revIdx = new Int8Array(totNp);
+
+        let ci = 0;
+        for (let u = 0; u < numU; u++) {
+          cpOff[u] = ci;
+          const edges = g.allAdj[activeList[u]];
+          const cms = subCms[u];
+          for (let ei = 0; ei < edges.length; ei++) {
+            const e = edges[ei];
+            const cm = cms[ei];
+            const vid = e.vid === -1 ? -1 : activeMap[e.vid];
+            if (vid === -1 || cm !== 0) {
+              cpVid[ci] = vid; cpCm[ci] = cm; cpIdx[ci] = ei; ci++;
+            }
+            if (vid !== -1) {
+              const rp = revCur[vid]++;
+              revFrom[rp] = u; revCm[rp] = cm; revIdx[rp] = ei;
+            }
+          }
+        }
+        cpOff[numU] = ci;
+
+        const maxPc = Math.max(1, r - 1);
+        const popCnt = new Int32Array(r + 1);
+        for (let m = 1; m < numM; m++) {
+          const pc = popcnt32(m);
+          if (pc <= maxPc) popCnt[pc]++;
+        }
+        const popOff = new Int32Array(r + 2);
+        for (let pc = 1; pc <= maxPc; pc++) popOff[pc + 1] = popOff[pc] + popCnt[pc];
+        const popCur = popOff.slice();
+        const maskOrder = new Int32Array(popOff[maxPc + 1]);
+        for (let m = 1; m < numM; m++) {
+          const pc = popcnt32(m);
+          if (pc <= maxPc) maskOrder[popCur[pc]++] = m;
+        }
+
+        const V = new Float64Array(numM * numU);
+        V.fill(1e9, numU);
+        const pol = new Int8Array(numM * numU).fill(-1);
+        const portalE = new Float64Array(numM).fill(-1);
+        portalE[0] = 0.0;
+
+        let qCap = 1;
+        while (qCap <= numU) qCap <<= 1;
+        const qMask = qCap - 1;
+        const q = new Int16Array(qCap);
+        const inQ = new Uint8Array(numU);
+
+        for (let mi = 0; mi < maskOrder.length; mi++) {
+          const M = maskOrder[mi];
+          const base = M * numU;
+          let qHead = 0, qTail = 0;
+          for (let u = 0; u < numU; u++) {
+            let bestC = 1e9, bestEi = -1;
+            for (let k = cpOff[u], ke = cpOff[u + 1]; k < ke; k++) {
+              const nM = M & (~cpCm[k]);
+              const vid = cpVid[k];
+              if (vid === -1) {
+                let pe = portalE[nM];
+                if (pe < 0) {
+                  let sumV = 0, cnt = 0, t = nM;
+                  while (t) {
+                    const lsb = t & -t;
+                    const bit = 31 - Math.clz32(lsb);
+                    sumV += V[(nM ^ lsb) * numU + snowToU[bit]];
+                    cnt++;
+                    t ^= lsb;
+                  }
+                  pe = cnt > 0 ? sumV / cnt : 0.0;
+                  portalE[nM] = pe;
+                }
+                const c = 1.0 + pe;
+                if (c < bestC) { bestC = c; bestEi = cpIdx[k]; }
+              } else if (nM !== M) {
+                const c = 1.0 + V[nM * numU + vid];
+                if (c < bestC) { bestC = c; bestEi = cpIdx[k]; }
+              }
+            }
+            if (bestC < 1e9) {
+              V[base + u] = bestC; pol[base + u] = bestEi;
+              q[qTail] = u; qTail = (qTail + 1) & qMask; inQ[u] = 1;
+            }
+          }
+          while (qHead !== qTail) {
+            const v = q[qHead];
+            qHead = (qHead + 1) & qMask;
+            inQ[v] = 0;
+            const cand = V[base + v] + 1.0;
+            for (let k = revOff[v], ke = revOff[v + 1]; k < ke; k++) {
+              if ((M & revCm[k]) !== 0) continue;
+              const u = revFrom[k];
+              if (cand < V[base + u] - 1e-9) {
+                V[base + u] = cand; pol[base + u] = revIdx[k];
+                if (!inQ[u]) {
+                  inQ[u] = 1; q[qTail] = u; qTail = (qTail + 1) & qMask;
+                }
+              }
+            }
+          }
+        }
+
+        const maskAll = numM - 1;
+        let sumExp = 0;
+        for (let i = 0; i < r; i++) {
+          const val = V[(maskAll ^ (1 << i)) * numU + snowToU[i]];
+          if (val >= 1e8) return null;
+          sumExp += val;
+        }
+
+        const UNIT_DIST = Float64Array.of(1.0);
+        const distCache = new Map();
+        function evalDist(M, u, depthGuard = 0) {
+          if (M === 0) return { minK: 0, probs: UNIT_DIST };
+          if (depthGuard > 40) return { minK: 40, probs: UNIT_DIST };
+          const k = M * numU + u;
+          if (distCache.has(k)) {
+            const c = distCache.get(k);
+            return c === null ? { minK: 40, probs: UNIT_DIST } : c;
+          }
+          const ei = pol[k];
+          if (ei < 0) return { minK: 99, probs: UNIT_DIST };
+          distCache.set(k, null);
+          const e = g.allAdj[activeList[u]][ei];
+          const cm = subCms[u][ei];
+          const nM = M & (~cm);
+          let resDist;
+          if (e.vid === -1) {
+            if (nM === 0) {
+              resDist = { minK: 1, probs: UNIT_DIST };
+            } else {
+              const subs = [];
+              let minK = 1e9, maxK = -1, t = nM;
+              while (t) {
+                const lsb = t & -t;
+                const bit = 31 - Math.clz32(lsb);
+                const sub = evalDist(nM ^ lsb, snowToU[bit], 0);
+                subs.push(sub);
+                if (sub.minK + 1 < minK) minK = sub.minK + 1;
+                if (sub.minK + sub.probs.length > maxK) maxK = sub.minK + sub.probs.length;
+                t ^= lsb;
+              }
+              const probs = new Float64Array(maxK - minK + 1);
+              const inv = 1.0 / subs.length;
+              for (let si = 0; si < subs.length; si++) {
+                const sub = subs[si];
+                const off = sub.minK + 1 - minK;
+                for (let d = 0; d < sub.probs.length; d++) probs[off + d] += sub.probs[d] * inv;
+              }
+              resDist = { minK, probs };
+            }
+          } else {
+            const sub = evalDist(nM, activeMap[e.vid], nM === M ? depthGuard + 1 : 0);
+            resDist = { minK: sub.minK + 1, probs: sub.probs };
+          }
+          distCache.set(k, resDist);
+          return resDist;
+        }
+
+        const landDists = [];
+        let gMin = 1e9, gMax = -1;
+        for (let i = 0; i < r; i++) {
+          const d = evalDist(maskAll ^ (1 << i), snowToU[i], 0);
+          landDists.push(d);
+          if (d.minK < gMin) gMin = d.minK;
+          if (d.minK + d.probs.length - 1 > gMax) gMax = d.minK + d.probs.length - 1;
+        }
+        const totProbs = new Float64Array(gMax - gMin + 1);
+        const invR = 1.0 / r;
+        for (let i = 0; i < r; i++) {
+          const d = landDists[i];
+          const off = d.minK - gMin;
+          for (let j = 0; j < d.probs.length; j++) totProbs[off + j] += d.probs[j] * invR;
+        }
+
+        const outcomes = [];
+        let bestTotal = 1e9, worstTotal = 0, medianTotal = -1, p90Total = -1, cdf = 0;
+        for (let j = 0; j < totProbs.length; j++) {
+          const p = totProbs[j];
+          if (p > 1e-9) {
+            const steps = baseSlides + gMin + j;
+            if (steps < bestTotal) bestTotal = steps;
+            if (steps > worstTotal) worstTotal = steps;
+            cdf += p;
+            if (medianTotal < 0 && cdf >= 0.5 - 1e-9) medianTotal = steps;
+            if (p90Total < 0 && cdf >= 0.9 - 1e-9) p90Total = steps;
+            outcomes.push({ steps, prob: p });
+          }
+        }
+        outcomes.sort((a, b) => (b.prob - a.prob) || (a.steps - b.steps));
+
+        return {
+          expectedTotal: +(baseSlides + sumExp / r).toFixed(2),
+          medianTotal: medianTotal < 0 ? bestTotal : medianTotal,
+          bestTotal,
+          p90Total: p90Total < 0 ? worstTotal : p90Total,
+          worstTotal,
+          rolloutCount: 1,
+          isExactSubMdp: true,
+          stepDist: {
+            isExact: true,
+            top3: outcomes.slice(0, 3).map(o => ({
+              steps: o.steps,
+              prob: +o.prob.toFixed(6),
+              pct: +(o.prob * 100).toFixed(1)
+            })),
+            totalOutcomes: outcomes.length
+          }
+        };
+      }
+
       function evaluateOptionRollouts64(g, baseSlides, clearedLo, clearedHi, N = 400) {
         const remLo0 = (g.targetLo & (~clearedLo)) >>> 0;
         const remHi0 = (g.targetHi & (~clearedHi)) >>> 0;
+        const remCnt = popcnt32(remLo0) + popcnt32(remHi0);
+        if (remCnt <= 13) {
+          const exactSub = evaluatePortalSubMdp(g, baseSlides, remLo0, remHi0, 500000);
+          if (exactSub) return exactSub;
+        }
         const remBits = findUnsetIndices(remLo0, remHi0, 0, 0);
         if (remBits.length === 0) {
           return {
@@ -2077,10 +2381,35 @@
         pParent[0] = -1; pUid[0] = 0; pDir[0] = -1; pRev[0] = 0; pUt[0] = 0; pLo[0] = 0; pHi[0] = 0;
 
         let frontier = [0];
-        const bestByDepth = new Array(MAX_STAGE_DEPTH + 1).fill(null);
+        const candsByDepth = Array.from({ length: MAX_STAGE_DEPTH + 1 }, () => []);
+
+        const snowCoverCnt = new Int32Array(targetCount);
+        if (g.allAdj) {
+          for (let u = 0; u < g.allAdj.length; u++) {
+            const edges = g.allAdj[u];
+            for (let ei = 0; ei < edges.length; ei++) {
+              const e = edges[ei];
+              let t = (e.lo & g.targetLo) >>> 0;
+              while (t) { const lsb = t & -t; snowCoverCnt[31 - Math.clz32(lsb)]++; t ^= lsb; }
+              t = (e.hi & g.targetHi) >>> 0;
+              while (t) { const lsb = t & -t; snowCoverCnt[32 + (31 - Math.clz32(lsb))]++; t ^= lsb; }
+            }
+          }
+        }
+        const snowWeight = new Float64Array(targetCount);
+        for (let i = 0; i < targetCount; i++) snowWeight[i] = 1.0 / Math.max(1, snowCoverCnt[i]);
+        const calcCornerScore = (lo, hi) => {
+          let sc = 0;
+          let t = lo >>> 0;
+          while (t) { const lsb = t & -t; sc += snowWeight[31 - Math.clz32(lsb)]; t ^= lsb; }
+          t = hi >>> 0;
+          while (t) { const lsb = t & -t; sc += snowWeight[32 + (31 - Math.clz32(lsb))]; t ^= lsb; }
+          return sc;
+        };
 
         for (let depth = 1; depth <= MAX_STAGE_DEPTH; depth++) {
           const nextFront = [];
+          const depthPortalCands = [];
           for (let fi = 0; fi < frontier.length; fi++) {
             const nid = frontier[fi];
             const uid = pUid[nid];
@@ -2100,10 +2429,11 @@
               const nut = ut + ((prevD >= 0 && e.dir === OPP_IDX[prevD]) ? 1 : 0);
 
               if (e.vid === -1) {
-                const cur = bestByDepth[depth];
-                if (!cur || clr > cur.cleared || (clr === cur.cleared && (nut < cur.ut || (nut === cur.ut && nrev < cur.rev)))) {
-                  bestByDepth[depth] = { parentNode: nid, edge: e, effLen: e.len, totalSlides: depth, cleared: clr, cLo: nLo, cHi: nHi, rev: nrev, ut: nut };
-                }
+                depthPortalCands.push({
+                  parentNode: nid, edge: e, effLen: e.len, totalSlides: depth,
+                  cleared: clr, cLo: nLo, cHi: nHi, rev: nrev, ut: nut,
+                  cornerScore: calcCornerScore(nLo, nHi)
+                });
                 continue;
               }
               if (vis.addIfAbsent(nLo, nHi, e.vid)) {
@@ -2121,6 +2451,40 @@
             }
             if (nodeCnt >= MAX_NODES) break;
           }
+          if (depthPortalCands.length > 0) {
+            depthPortalCands.sort((a, b) => (b.cleared - a.cleared) || (a.ut - b.ut) || (a.rev - b.rev));
+            const bestClr = depthPortalCands[0].cleared;
+            const kept = [];
+            const seenMask = new Set();
+            const addCand = (c) => {
+              const mk = c.cLo + ":" + c.cHi;
+              if (seenMask.has(mk)) return;
+              seenMask.add(mk);
+              kept.push(c);
+            };
+            addCand(depthPortalCands[0]);
+            // Best per distinct portal within 2 snow of max cleared
+            const seenPortals = new Set([depthPortalCands[0].edge.portalPos]);
+            for (let i = 1; i < depthPortalCands.length && kept.length < 3; i++) {
+              const c = depthPortalCands[i];
+              if (c.cleared >= bestClr - 2 && !seenPortals.has(c.edge.portalPos)) {
+                seenPortals.add(c.edge.portalPos);
+                addCand(c);
+              }
+            }
+            // Best corner-clearing candidate within 2 snow of max cleared
+            if (kept.length < 3) {
+              let bestCorner = null;
+              for (let i = 1; i < depthPortalCands.length; i++) {
+                const c = depthPortalCands[i];
+                if (c.cleared >= bestClr - 2 && (!bestCorner || c.cornerScore > bestCorner.cornerScore)) {
+                  bestCorner = c;
+                }
+              }
+              if (bestCorner) addCand(bestCorner);
+            }
+            candsByDepth[depth] = kept;
+          }
           if (nextFront.length === 0) break;
           if (nextFront.length > 30000) {
             nextFront.sort((a, b) => {
@@ -2134,16 +2498,34 @@
           frontier = nextFront;
         }
 
-        // Strict Pareto frontier: only keep depth if cleared strictly increases
+        // Strict Pareto frontier (including cleared === 0 fast portal escape!) + diverse candidates
         const pareto = [];
-        let maxClrSoFar = 0;
+        const pickedMaskMap = new Map();
+        let maxClrSoFar = -1;
         for (let d = 1; d <= MAX_STAGE_DEPTH; d++) {
-          const item = bestByDepth[d];
-          if (item && item.cleared > maxClrSoFar) {
-            maxClrSoFar = item.cleared;
-            pareto.push(item);
+          const cands = candsByDepth[d];
+          if (!cands.length) continue;
+          const top = cands[0];
+          if (top.cleared > maxClrSoFar) {
+            maxClrSoFar = top.cleared;
+            const mk = top.cLo + ":" + top.cHi;
+            pickedMaskMap.set(mk, pareto.length);
+            pareto.push(top);
           }
         }
+        // Add diverse secondary candidates (corner-clearing / distinct portal) up to 12 total
+        for (let d = 1; d <= MAX_STAGE_DEPTH && pareto.length < 12; d++) {
+          const cands = candsByDepth[d];
+          for (let ci = 0; ci < cands.length && pareto.length < 12; ci++) {
+            const c = cands[ci];
+            const mk = c.cLo + ":" + c.cHi;
+            if (!pickedMaskMap.has(mk)) {
+              pickedMaskMap.set(mk, pareto.length);
+              pareto.push(c);
+            }
+          }
+        }
+        pareto.sort((a, b) => (a.totalSlides - b.totalSlides) || (b.cleared - a.cleared));
         if (pareto.length === 0) {
           return { error: "未能找到通向传送阵的可行阶段路线。" };
         }
@@ -2171,7 +2553,7 @@
           }));
           const totalSteps = segments.reduce((s, x) => s + x.path.length, 0);
           const eff = +(item.cleared / segments.length).toFixed(2);
-          const mc = evaluateOptionRollouts64(g, segments.length, item.cLo, item.cHi, 400);
+          const mc = evaluateOptionRollouts64(g, segments.length, item.cLo, item.cHi, 250);
           return {
             tag: "📌 均衡方案",
             segments,
@@ -2617,8 +2999,88 @@
       }
 
       self.onmessage = (ev) => {
-        const { cellsArr, mode, usePortalEndgame } = ev.data;
+        const { action, cellsArr, mode, usePortalEndgame, spentSlides = 0, isPostPortal = false, runs = 100 } = ev.data;
         const t0 = performance.now();
+
+        if (action === "sim_bench") {
+          let benchCells = cellsArr;
+          if (isPostPortal && !benchCells.some(([, t]) => t === "START")) {
+            benchCells = benchCells.map(([k, t]) => [k, t]);
+            const idx = benchCells.findIndex(([, t]) => t !== "ROCK" && t !== "EMPTY" && t !== "PORTAL");
+            if (idx >= 0) benchCells[idx] = [benchCells[idx][0], "START"];
+          }
+          const g = buildGraph(benchCells);
+          if (g.error) {
+            self.postMessage({ type: "sim_bench_done", error: g.error });
+            return;
+          }
+          let out;
+          if (isPostPortal) {
+            const sub = g.nSnow <= 14 ? evaluatePortalSubMdp(g, 0, g.targetLo, g.targetHi, 900000) : null;
+            if (sub) {
+              out = { ...sub, runs: 1, isExact: true, isPostPortal: true };
+            } else {
+              const effRuns = Math.max(runs, 200);
+              const mc = evaluateOptionRollouts64(g, 0, 0, 0, effRuns);
+              out = { ...mc, runs: effRuns, isExact: false, isPostPortal: true };
+            }
+          } else if (g.nSnow <= 16) {
+            const mdp = solveExactEndgameMdp(g);
+            if (mdp) {
+              out = {
+                expectedTotal: mdp.expectedTotal,
+                medianTotal: mdp.stepDist && mdp.stepDist.top3.length ? mdp.stepDist.top3[0].steps : Math.round(mdp.expectedTotal),
+                bestTotal: mdp.exactBounds ? mdp.exactBounds.best : Math.floor(mdp.expectedTotal),
+                worstTotal: mdp.exactBounds ? mdp.exactBounds.worst : Math.ceil(mdp.expectedTotal),
+                stepDist: mdp.stepDist,
+                runs: 1,
+                isExact: true,
+                isPostPortal: false
+              };
+            }
+          }
+          if (!out) {
+            const effRuns = Math.max(100, runs);
+            const rng = mulberry32(77777);
+            const totals = new Int32Array(effRuns);
+            const freq = new Map();
+            const startAllUid = g.allNonPortal.indexOf(g.stops[0]);
+            let sum = 0;
+            for (let k = 0; k < effRuns; k++) {
+              const tot = fastRolloutRemaining64(g, startAllUid, g.targetLo, g.targetHi, rng);
+              totals[k] = tot;
+              sum += tot;
+              freq.set(tot, (freq.get(tot) || 0) + 1);
+            }
+            totals.sort();
+            const sortedFreq = Array.from(freq.entries()).sort((a, b) => (b[1] - a[1]) || (a[0] - b[0]));
+            out = {
+              expectedTotal: +(sum / effRuns).toFixed(2),
+              medianTotal: totals[effRuns >> 1],
+              bestTotal: totals[0],
+              p90Total: totals[Math.floor(effRuns * 0.9)],
+              worstTotal: totals[effRuns - 1],
+              runs: effRuns,
+              isExact: false,
+              isPostPortal: false,
+              stepDist: {
+                isExact: false,
+                top3: sortedFreq.slice(0, 3).map(([steps, cnt]) => ({
+                  steps,
+                  prob: +(cnt / effRuns).toFixed(6),
+                  pct: +((cnt / effRuns) * 100).toFixed(1)
+                })),
+                sampleCount: effRuns,
+                totalOutcomes: freq.size
+              }
+            };
+          }
+          out.spentSlides = spentSlides;
+          out.elapsedMs = Math.round(performance.now() - t0);
+          self.postMessage({ type: "sim_bench_done", result: out });
+          return;
+        }
+
         const g = buildGraph(cellsArr);
         if (g.error) {
           self.postMessage({ type: "done", error: g.error });
@@ -2650,6 +3112,47 @@
                 options: opts,
                 selectedIndex: 0
               };
+            } else {
+              res = singleRes;
+            }
+          } else if (singleRes && usePortalEndgame && g.nSnow > 16 && mode !== "min_revisits") {
+            const stagedRes = solveStagedPortal64(g);
+            if (stagedRes && !stagedRes.error && stagedRes.options && stagedRes.options.length > 0) {
+              const bestStaged = stagedRes.options[stagedRes.selectedIndex];
+              const singleOpt = {
+                ...singleRes,
+                tag: "🛡️ 零随机单段方案",
+                solverType: "single_run",
+                expectedTotal: singleRes.totalSlides
+              };
+              if (bestStaged.expectedTotal < singleRes.totalSlides - 0.05) {
+                bestStaged.tag = (bestStaged.rolloutStats && bestStaged.rolloutStats.isExactSubMdp)
+                  ? "🌀 提前进传送 (精确更优)"
+                  : "🌀 提前进传送 (期望更优)";
+                const opts = [bestStaged];
+                for (const o of stagedRes.options) {
+                  if (o !== bestStaged && opts.length < 3) opts.push(o);
+                }
+                opts.push(singleOpt);
+                res = {
+                  ...bestStaged,
+                  isMultiOption: true,
+                  isStaged: true,
+                  options: opts,
+                  selectedIndex: 0
+                };
+              } else if (bestStaged.expectedTotal <= singleRes.totalSlides + 1.0) {
+                singleOpt.tag = "🛡️ 零随机单段方案 (推荐)";
+                bestStaged.tag = "🌀 提前进传送参考";
+                res = {
+                  ...singleOpt,
+                  isMultiOption: true,
+                  options: [singleOpt, bestStaged],
+                  selectedIndex: 0
+                };
+              } else {
+                res = singleRes;
+              }
             } else {
               res = singleRes;
             }
@@ -3548,13 +4051,13 @@
               const label = o.solverType === "exact_mdp"
                 ? `${o.tag}：${o.totalSlides}步进传送 | 精确期望 ${o.expectedTotal.toFixed(2)} 步`
                 : (o.isStaged
-                    ? `${o.tag}：${o.totalSlides}步清${o.cleared}格 | 预计整局 ${o.expectedTotal.toFixed(1)} 步`
+                    ? `${o.tag}：${o.totalSlides}步清${o.cleared}格 | ${(o.rolloutStats && o.rolloutStats.isExactSubMdp) ? "精确期望" : "预计整局"} ${o.expectedTotal.toFixed(2)} 步`
                     : `${o.tag}：${o.totalSlides}步一次全清 (0随机)`);
               return `<button type="button" class="brush-btn ${idx === selIdx ? "active" : ""}" data-opt-idx="${idx}" style="font-size:11.5px;">${label}</button>`;
             }).join("")}
           </div>
           ${res.exactBounds ? `<div style="margin-top:6px; color:#e0f2fe; font-size:11.5px;">🎯 精确 MDP 计算：本段起严格期望 <strong>${res.expectedTotal}</strong> 步（最好 <strong>${res.exactBounds.best}</strong> ~ 最坏保底 <strong>${res.exactBounds.worst}</strong> 步）${res.mdpMeta ? ` · 状态 ${res.mdpMeta.states.toLocaleString()} / ${res.mdpMeta.mdpMs}ms` : ""}</div>` : ""}
-          ${mc ? `<div style="margin-top:6px; color:#e0f2fe; font-size:11.5px;">🎲 蒙特卡洛 ${mc.rolloutCount} 局模拟：本段起预计再走 <strong>${mc.expectedTotal}</strong> 步（中位数 ${mc.medianTotal} 步，最好 ${mc.bestTotal} ~ 最坏 ${mc.worstTotal} 步）</div>` : ""}
+          ${mc ? `<div style="margin-top:6px; color:#e0f2fe; font-size:11.5px;">${mc.isExactSubMdp ? `🎯 精确子 MDP 评估（进门后剩 ${res.totalSnow - res.cleared} 格）：本段起严格期望 <strong>${mc.expectedTotal}</strong> 步（最好 <strong>${mc.bestTotal}</strong> ~ 最坏保底 <strong>${mc.worstTotal}</strong> 步）` : `🎲 蒙特卡洛 ${mc.rolloutCount} 局模拟：本段起预计再走 <strong>${mc.expectedTotal}</strong> 步（中位数 ${mc.medianTotal} 步，最好 ${mc.bestTotal} ~ 最坏 ${mc.worstTotal} 步）`}</div>` : ""}
           ${res.stepDist ? `<div id="plannerStepDistLine" style="margin-top:5px; color:#f0f9ff; font-size:11.5px;">${formatTop3StepProbsHtml(res.stepDist, state.session.spentSlides)}</div>` : ""}
         </div>`;
       }
@@ -4442,6 +4945,9 @@
       $("simUndo").disabled = sim.undoStack.length === 0;
       $("simRestart").disabled = sim.initialCells.size === 0;
       $("simRandLand").disabled = !sim.awaitingTeleport;
+      $("simBenchBtn").disabled = sim.initialCells.size === 0 || rem === 0;
+      $("simBenchResult").classList.add("hidden");
+      $("simBenchResult").innerHTML = "";
 
       const banner = $("simBanner");
       if (sim.initialCells.size > 0 && rem === 0) {
@@ -4805,7 +5311,7 @@
     }
 
     function syncSimFromPlanner() {
-      const src = (state.initialCells && state.initialCells.size > 0) ? state.initialCells : state.cells;
+      const src = (state.cells && state.cells.size > 0) ? state.cells : state.initialCells;
       if (src && src.size > 0) initSimBoard(src);
     }
 
@@ -4849,6 +5355,44 @@
       if (sim.advisorResult && sim.advisorResult.segments && sim.advisorResult.segments.length > 0) {
         executeSimSlide(sim.advisorResult.segments[0].dir);
       }
+    });
+
+    $("simBenchBtn").addEventListener("click", () => {
+      if (!sim.initialCells.size || simRemainingSnow() === 0) return;
+      const box = $("simBenchResult");
+      box.classList.remove("hidden");
+      box.textContent = "⏳ 正在评估当前局面的随机期望步数...";
+      const cellsArr = [];
+      for (const [k, t] of sim.cells.entries()) {
+        cellsArr.push([k, (!sim.awaitingTeleport && k === sim.playerPos) ? "START" : t]);
+      }
+      const spent = sim.slides;
+      const isPostPortal = !!sim.awaitingTeleport;
+      const blob = new Blob([WORKER_SRC], { type: "application/javascript" });
+      const url = URL.createObjectURL(blob);
+      const w = new Worker(url);
+      URL.revokeObjectURL(url);
+      w.onmessage = (ev) => {
+        const msg = ev.data;
+        if (msg.type === "sim_bench_done") {
+          w.terminate();
+          if (msg.error) {
+            box.textContent = `❌ ${msg.error}`;
+            return;
+          }
+          const r = msg.result;
+          const expTot = +(spent + r.expectedTotal).toFixed(2);
+          const bestTot = spent + r.bestTotal;
+          const worstTot = spent + r.worstTotal;
+          const medTot = spent + r.medianTotal;
+          const modeLabel = r.isExact
+            ? (isPostPortal ? "🎯 进门落点精确数学期望" : "🎯 残局精确数学期望")
+            : `🎲 随机连跑 ${r.runs} 局统计`;
+          const distLine = r.stepDist ? `<div style="margin-top:4px;">${formatTop3StepProbsHtml(r.stepDist, spent)}</div>` : "";
+          box.innerHTML = `<strong>${modeLabel}</strong>（耗时 ${r.elapsedMs}ms）：整局均值 <strong>${expTot}</strong> 步 · 中位数 ${medTot} 步 · 区间 [${bestTot} ~ ${worstTot} 步]${distLine}`;
+        }
+      };
+      w.postMessage({ action: "sim_bench", cellsArr, spentSlides: spent, isPostPortal, runs: 100 });
     });
     $("simShowBest").addEventListener("click", () => {
       if (sim.viewingRecord) { sim.viewingRecord = null; }
